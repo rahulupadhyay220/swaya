@@ -17,7 +17,7 @@ interface EditProfileModalProps {
 
 const USERNAME_REGEX = /^(?!.*\.\.)(?!\.)[a-z0-9._]{3,30}(?<!\.)$/;
 
-function fileToCompressedDataUrl(file: File, maxDim: number): Promise<string> {
+function compressImageToBlob(file: File, maxDim: number): Promise<{ blob: Blob; previewUrl: string }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Could not read image file'));
@@ -31,16 +31,62 @@ function fileToCompressedDataUrl(file: File, maxDim: number): Promise<string> {
         canvas.height = Math.round(img.height * scale);
         const ctx = canvas.getContext('2d');
         if (!ctx) {
-          resolve(String(reader.result));
+          reject(new Error('Could not initialize image canvas'));
           return;
         }
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/jpeg', 0.85));
+        canvas.toBlob(
+          (blob) => {
+            if (!blob) {
+              reject(new Error('Image compression failed'));
+              return;
+            }
+            resolve({ blob, previewUrl: URL.createObjectURL(blob) });
+          },
+          'image/jpeg',
+          0.85
+        );
       };
       img.src = String(reader.result);
     };
     reader.readAsDataURL(file);
   });
+}
+
+async function uploadImageViaPresign(
+  blob: Blob,
+  fileName: string,
+  purpose: 'avatar' | 'cover'
+): Promise<string> {
+  const presign = await apiFetch<{
+    uploadUrl: string;
+    publicUrl: string;
+    mode: 's3' | 'mock';
+  }>('/api/media/presign', {
+    method: 'POST',
+    body: JSON.stringify({
+      fileName,
+      contentType: 'image/jpeg',
+      fileSize: blob.size,
+      purpose,
+    }),
+  });
+
+  if (presign.mode === 'mock') {
+    throw new Error(
+      'Supabase Storage keys (S3_*) are not configured in backend/.env yet. Add them to upload profile images to CDN.'
+    );
+  }
+
+  const uploadRes = await fetch(presign.uploadUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'image/jpeg' },
+    body: blob,
+  });
+  if (!uploadRes.ok) {
+    throw new Error(`Storage upload failed (${uploadRes.status})`);
+  }
+  return presign.publicUrl;
 }
 
 export const EditProfileModal: React.FC<EditProfileModalProps> = ({
@@ -58,6 +104,7 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   const [bio, setBio] = useState(user.bio ?? '');
   const [avatarUrl, setAvatarUrl] = useState(user.avatarUrl);
   const [coverUrl, setCoverUrl] = useState(user.coverUrl ?? '');
+  const [uploadingTarget, setUploadingTarget] = useState<'avatar' | 'cover' | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -67,13 +114,26 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    setUploadingTarget(target);
+    setError(null);
     try {
-      const dataUrl = await fileToCompressedDataUrl(file, target === 'avatar' ? 400 : 1200);
-      if (target === 'avatar') setAvatarUrl(dataUrl);
-      else setCoverUrl(dataUrl);
+      const { blob, previewUrl } = await compressImageToBlob(
+        file,
+        target === 'avatar' ? 400 : 1200
+      );
+      if (target === 'avatar') setAvatarUrl(previewUrl);
+      else setCoverUrl(previewUrl);
+
+      const cdnUrl = await uploadImageViaPresign(blob, file.name || `${target}.jpg`, target);
+      if (target === 'avatar') setAvatarUrl(cdnUrl);
+      else setCoverUrl(cdnUrl);
+      URL.revokeObjectURL(previewUrl);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not process image');
+      if (target === 'avatar') setAvatarUrl(user.avatarUrl);
+      else setCoverUrl(user.coverUrl ?? '');
+      setError(err instanceof Error ? err.message : 'Could not upload image');
     } finally {
+      setUploadingTarget(null);
       e.target.value = '';
     }
   };
@@ -283,11 +343,17 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || uploadingTarget !== null}
                 className="inline-flex items-center gap-2 rounded-xl bg-[var(--sw-accent)] px-5 py-2 text-xs font-semibold text-white hover:opacity-95 disabled:opacity-60"
               >
-                {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                <span>{saving ? 'Saving...' : 'Save changes'}</span>
+                {(saving || uploadingTarget !== null) && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>
+                  {uploadingTarget
+                    ? `Uploading ${uploadingTarget}...`
+                    : saving
+                      ? 'Saving...'
+                      : 'Save changes'}
+                </span>
               </button>
             </div>
           </form>

@@ -2,9 +2,15 @@ import { GraphQLError } from 'graphql';
 import { UserModel } from '../models/User.js';
 import { PostModel } from '../models/Post.js';
 import { StoryModel } from '../models/Story.js';
-import { LikeModel } from '../models/Like.js';
 import { CommentModel } from '../models/Comment.js';
 import { FollowModel } from '../models/Follow.js';
+import { getRedis } from '../config/redis.js';
+import { enqueueNotification } from '../workers/queues.js';
+import {
+  incrementCommentCountFast,
+  overlayCounterDeltas,
+  togglePostLikeFast,
+} from '../services/counters.js';
 import { formatRelativeTime, hydratePosts } from '../utils/formatPost.js';
 
 interface GqlContext {
@@ -33,19 +39,24 @@ export const resolvers = {
       const limit = args.limit ?? 10;
       const viewerId = await requireViewerId(ctx);
       const raw = await PostModel.find({ isArchived: false })
+        .read('secondaryPreferred')
         .sort({ createdAt: -1 })
         .skip(offset)
         .limit(limit)
         .populate('authorId', 'username fullName avatarUrl isVerified isOnline bio followersCount followingCount postsCount')
         .lean();
-      return hydratePosts(raw as unknown as Array<Record<string, unknown>>, viewerId);
+      const hydrated = await hydratePosts(raw as unknown as Array<Record<string, unknown>>, viewerId);
+      return overlayCounterDeltas(hydrated);
     },
 
     stories: async (_: unknown, __: unknown, ctx: GqlContext) => {
       const viewerId = await requireViewerId(ctx);
-      const active = await StoryModel.find({ expiresAt: { $gt: new Date() } })
+      const active = await StoryModel.find({
+        isArchived: false,
+        expiresAt: { $gt: new Date() },
+      })
         .sort({ createdAt: 1 })
-        .populate('authorId', 'username fullName avatarUrl isVerified isOnline')
+        .populate('authorId', 'username fullName avatarUrl isVerified isOnline storySettings')
         .lean();
 
       const grouped = new Map<
@@ -56,6 +67,18 @@ export const resolvers = {
       for (const st of active) {
         const author = (st.authorId ?? {}) as unknown as Record<string, unknown>;
         const authorId = String(author._id ?? '');
+        const storySettings = (author.storySettings ?? {}) as {
+          hiddenFromUserIds?: unknown[];
+          closeFriendsUserIds?: unknown[];
+        };
+        const hiddenIds = (storySettings.hiddenFromUserIds ?? []).map(String);
+        const closeFriendIds = (storySettings.closeFriendsUserIds ?? []).map(String);
+        if (viewerId !== authorId) {
+          if (hiddenIds.includes(viewerId)) continue;
+          if ((st as { audience?: string }).audience === 'close_friends' && !closeFriendIds.includes(viewerId)) {
+            continue;
+          }
+        }
         const viewers = Array.isArray(st.viewers) ? st.viewers.map(String) : [];
         const entry = grouped.get(authorId) ?? {
           id: `st-${authorId}`,
@@ -108,21 +131,29 @@ export const resolvers = {
   Mutation: {
     likePost: async (_: unknown, { postId }: { postId: string }, ctx: GqlContext) => {
       const viewerId = await requireViewerId(ctx);
-      const post = await PostModel.findById(postId);
+      const post = await PostModel.findById(postId).select('authorId type likesCount').lean<{
+        authorId: unknown;
+        type?: 'post' | 'reel';
+        likesCount?: number;
+      }>();
       if (!post) throw new Error('Post not found');
       const targetType = post.type === 'reel' ? 'reel' : 'post';
-      const existing = await LikeModel.findOne({ userId: viewerId, targetType, targetId: post._id });
-      let isLiked = false;
-      if (existing) {
-        await existing.deleteOne();
-        post.likesCount = Math.max(0, post.likesCount - 1);
-      } else {
-        await LikeModel.create({ userId: viewerId, targetType, targetId: post._id });
-        post.likesCount += 1;
-        isLiked = true;
+      const result = await togglePostLikeFast({
+        postId,
+        userId: viewerId,
+        postType: targetType,
+        dbLikesCount: post.likesCount ?? 0,
+      });
+      if (result.isLiked && String(post.authorId) !== viewerId) {
+        void enqueueNotification({
+          recipientId: String(post.authorId),
+          actorId: viewerId,
+          type: 'like',
+          entityId: postId,
+          message: `liked your ${targetType}.`,
+        });
       }
-      await post.save();
-      return { id: String(post._id), isLiked, likesCount: post.likesCount };
+      return { id: postId, isLiked: result.isLiked, likesCount: result.likesCount };
     },
 
     savePost: async (_: unknown, { postId }: { postId: string }, ctx: GqlContext) => {
@@ -132,22 +163,32 @@ export const resolvers = {
       const saved = post.savedBy.some((id: unknown) => String(id) === viewerId);
       if (saved) {
         await PostModel.updateOne({ _id: post._id }, { $pull: { savedBy: viewerId } });
-        return { id: String(post._id), isSaved: false };
+      } else {
+        await PostModel.updateOne({ _id: post._id }, { $addToSet: { savedBy: viewerId } });
       }
-      await PostModel.updateOne({ _id: post._id }, { $addToSet: { savedBy: viewerId } });
-      return { id: String(post._id), isSaved: true };
+      const redis = getRedis();
+      if (redis) {
+        const keys = await redis.keys('feed:*').catch(() => []);
+        if (keys.length > 0) await redis.del(...keys).catch(() => undefined);
+      }
+      return { id: String(post._id), isSaved: !saved };
     },
 
     followUser: async (_: unknown, { userId }: { userId: string }, ctx: GqlContext) => {
       const viewerId = await requireViewerId(ctx);
+      if (userId === viewerId) {
+        throw new Error('You cannot follow your own account');
+      }
       const existing = await FollowModel.findOne({ followerId: viewerId, followingId: userId });
       if (existing) {
         await existing.deleteOne();
         await UserModel.updateOne({ _id: userId }, { $inc: { followersCount: -1 } });
+        await UserModel.updateOne({ _id: viewerId }, { $inc: { followingCount: -1 } });
         return { id: userId, isFollowing: false };
       }
       await FollowModel.create({ followerId: viewerId, followingId: userId });
       await UserModel.updateOne({ _id: userId }, { $inc: { followersCount: 1 } });
+      await UserModel.updateOne({ _id: viewerId }, { $inc: { followingCount: 1 } });
       return { id: userId, isFollowing: true };
     },
 
@@ -156,8 +197,16 @@ export const resolvers = {
       const post = await PostModel.findById(postId);
       if (!post) throw new Error('Post not found');
       const created = await CommentModel.create({ postId: post._id, authorId: viewerId, text });
-      post.commentsCount += 1;
-      await post.save();
+      await incrementCommentCountFast(postId);
+      if (String(post.authorId) !== viewerId) {
+        void enqueueNotification({
+          recipientId: String(post.authorId),
+          actorId: viewerId,
+          type: 'comment',
+          entityId: postId,
+          message: `commented: "${text.slice(0, 60)}"`,
+        });
+      }
       const author = await UserModel.findById(viewerId).lean<{
         username?: string;
         fullName?: string;
@@ -173,8 +222,8 @@ export const resolvers = {
         isLiked: false,
         author: {
           id: viewerId,
-          username: author?.username ?? 'aria.vance',
-          fullName: author?.fullName ?? 'Aria Vance',
+          username: author?.username ?? 'unknown',
+          fullName: author?.fullName ?? 'Swaya User',
           avatarUrl: author?.avatarUrl ?? '',
           isVerified: Boolean(author?.isVerified),
           isFollowing: false,
@@ -189,15 +238,22 @@ export const resolvers = {
     ) => {
       const viewerId = await requireViewerId(ctx);
       const hashtags = Array.from(args.caption.matchAll(/#([a-zA-Z0-9_]+)/g)).map((m) => m[1].toLowerCase());
+      const mentions = Array.from(args.caption.matchAll(/@([a-zA-Z0-9._]+)/g)).map((m) => m[1].toLowerCase());
       const created = await PostModel.create({
         authorId: viewerId,
         type: 'post',
         media: [{ type: 'image', url: args.mediaUrl, aspectRatio: args.aspectRatio ?? 1, alt: args.caption || 'SWAYA post' }],
         caption: args.caption,
         hashtags,
-        location: args.location ?? 'San Francisco, CA',
+        mentions,
+        location: args.location?.trim() || undefined,
       });
       await UserModel.updateOne({ _id: viewerId }, { $inc: { postsCount: 1 } });
+      const redis = getRedis();
+      if (redis) {
+        const keys = await redis.keys('feed:*').catch(() => []);
+        if (keys.length > 0) await redis.del(...keys).catch(() => undefined);
+      }
       const populated = await PostModel.findById(created._id)
         .populate('authorId', 'username fullName avatarUrl isVerified isOnline bio followersCount followingCount postsCount')
         .lean();

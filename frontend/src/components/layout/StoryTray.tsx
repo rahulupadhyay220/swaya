@@ -27,9 +27,13 @@ export const StoryTray: React.FC<StoryTrayProps> = React.memo(({ stories, loadin
     return <StoryTraySkeleton />;
   }
 
+  if (stories.length === 0) {
+    return null;
+  }
+
   return (
-    <div ref={parentRef} className="no-scrollbar relative w-full overflow-x-auto py-2 md:ps-16">
-      <div className="relative h-[108px]" style={{ width: `${virtualizer.getTotalSize()}px` }}>
+    <div ref={parentRef} className="no-scrollbar relative mt-3 w-full overflow-x-auto py-1">
+      <div className="relative h-[98px]" style={{ width: `${virtualizer.getTotalSize()}px` }}>
         {virtualizer.getVirtualItems().map((virtualItem) => {
           const story = stories[virtualItem.index];
           const previewUrl = story.slides[0]?.mediaUrl ?? story.user.avatarUrl;

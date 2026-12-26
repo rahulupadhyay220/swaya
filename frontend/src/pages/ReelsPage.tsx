@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { Heart, MessageCircle, Music2, Send } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Eye, Heart, MessageCircle, Music2, Send } from 'lucide-react';
 import { FeatureFlag } from '@/lib/featureFlags';
 import { apiFetch } from '@/lib/apiClient';
+import { getRealtimeSocket } from '@/hooks/useRealtime';
 import { VideoPlayer } from '@/components/feed/VideoPlayer';
 import type { PostItem } from '@/types/social';
 
@@ -9,12 +10,27 @@ export const ReelsPage: React.FC = () => {
   const [reels, setReels] = useState<PostItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const viewedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     let cancelled = false;
     void apiFetch<{ posts: PostItem[] }>('/api/reels')
       .then((res) => {
-        if (!cancelled) setReels(res.posts ?? []);
+        if (cancelled) return;
+        const list = res.posts ?? [];
+        setReels(list);
+        for (const r of list) {
+          if (!viewedRef.current.has(r.id)) {
+            viewedRef.current.add(r.id);
+            void apiFetch<{ viewsCount: number }>(`/api/posts/${r.id}/view`, { method: 'POST' })
+              .then((v) => {
+                setReels((prev) =>
+                  prev.map((item) => (item.id === r.id ? { ...item, viewsCount: v.viewsCount } : item))
+                );
+              })
+              .catch(() => undefined);
+          }
+        }
       })
       .catch((err: Error) => {
         if (!cancelled) setError(err.message);
@@ -22,8 +38,18 @@ export const ReelsPage: React.FC = () => {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
+
+    const socket = getRealtimeSocket();
+    const onView = (payload: { postId: string; viewsCount: number }) => {
+      setReels((prev) =>
+        prev.map((r) => (r.id === payload.postId ? { ...r, viewsCount: payload.viewsCount } : r))
+      );
+    };
+    socket?.on('reel:view', onView);
+
     return () => {
       cancelled = true;
+      socket?.off('reel:view', onView);
     };
   }, []);
 
@@ -105,6 +131,10 @@ export const ReelsPage: React.FC = () => {
                 <div className="flex flex-col items-center gap-1">
                   <MessageCircle className="h-7 w-7 drop-shadow" />
                   <span className="text-xs font-semibold">{reel.commentsCount}</span>
+                </div>
+                <div className="flex flex-col items-center gap-1">
+                  <Eye className="h-7 w-7 drop-shadow" />
+                  <span className="text-xs font-semibold">{(reel.viewsCount ?? 0).toLocaleString()}</span>
                 </div>
                 <Send className="h-7 w-7 drop-shadow" />
               </div>

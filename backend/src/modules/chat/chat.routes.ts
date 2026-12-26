@@ -3,8 +3,8 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import { ConversationModel } from '../../models/Conversation.js';
 import { MessageModel } from '../../models/Message.js';
-import { NotificationModel } from '../../models/Notification.js';
 import { requireAuth, type AuthRequest } from '../../middleware/auth.js';
+import { enqueueNotification } from '../../workers/queues.js';
 import { writeLimiter } from '../../middleware/rateLimit.js';
 import { emitNewMessage } from '../../realtime/socket.js';
 import { formatRelativeTime } from '../../utils/formatPost.js';
@@ -63,6 +63,19 @@ chatRouter.get('/:id/messages', requireAuth, async (req: AuthRequest, res) => {
     return;
   }
 
+  const convo = await ConversationModel.findById(conversationId)
+    .select('participants')
+    .lean<{ participants?: unknown[] }>();
+  if (!convo) {
+    res.status(404).json({ error: 'Conversation not found' });
+    return;
+  }
+  const isParticipant = (convo.participants ?? []).some((p: unknown) => String(p) === req.userId!);
+  if (!isParticipant) {
+    res.status(403).json({ error: 'Forbidden: not a participant in this conversation' });
+    return;
+  }
+
   const limit = Math.min(Number(req.query.limit ?? 50), 100);
   const messages = await MessageModel.find({ conversationId })
     .sort({ createdAt: -1 })
@@ -102,6 +115,11 @@ chatRouter.post('/:id/messages', requireAuth, writeLimiter, async (req: AuthRequ
     res.status(404).json({ error: 'Conversation not found' });
     return;
   }
+  const isParticipant = convo.participants.some((p: unknown) => String(p) === senderId);
+  if (!isParticipant) {
+    res.status(403).json({ error: 'Forbidden: not a participant in this conversation' });
+    return;
+  }
 
   const created = await MessageModel.create({
     conversationId: convo._id,
@@ -118,11 +136,11 @@ chatRouter.post('/:id/messages', requireAuth, writeLimiter, async (req: AuthRequ
 
   const recipientId = convo.participants.find((p: unknown) => String(p) !== senderId);
   if (recipientId) {
-    await NotificationModel.create({
-      recipientId,
+    void enqueueNotification({
+      recipientId: String(recipientId),
       actorId: senderId,
       type: 'dm',
-      entityId: convo._id,
+      entityId: String(convo._id),
       message: `sent you a message: "${parsed.data.text.slice(0, 50)}"`,
     });
   }
@@ -136,6 +154,10 @@ chatRouter.post('/:id/messages', requireAuth, writeLimiter, async (req: AuthRequ
     status: 'sent' as const,
   };
 
-  emitNewMessage(conversationId, formatted);
+  emitNewMessage(
+    conversationId,
+    formatted,
+    convo.participants.map((p: unknown) => String(p))
+  );
   res.status(201).json({ message: formatted });
 });

@@ -95,6 +95,9 @@ export async function hydratePosts(
       viewsCount: p.viewsCount ?? 0,
       isLiked: likedSet.has(String(p._id)),
       isSaved: viewerId ? savedBy.includes(viewerId) : false,
+      hideLikeCount: Boolean(p.hideLikeCount),
+      commentsDisabled: Boolean(p.commentsDisabled),
+      allowReuse: p.allowReuse !== false,
       createdAt: formatRelativeTime(p.createdAt as Date),
       author: {
         id: authorIdStr,

@@ -10,7 +10,6 @@ import {
   VideoCamera,
   Info,
 } from '@phosphor-icons/react';
-import { CURRENT_USER } from '@/mocks/data';
 import { setUnreadMessages } from '@/store/uiSlice';
 import { FeatureFlag } from '@/lib/featureFlags';
 import { apiFetch } from '@/lib/apiClient';
@@ -22,7 +21,10 @@ export const MessagesPage: React.FC = () => {
   const onlineUserIds = useSelector((s: RootState) => s.ui.onlineUserIds);
   const typingThreadIds = useSelector((s: RootState) => s.ui.typingThreadIds);
 
-  const [me, setMe] = useState<UserSummary>(CURRENT_USER);
+  const currentUser = useSelector((s: RootState) => s.ui.currentUser);
+  const [me, setMe] = useState<Pick<UserSummary, 'id' | 'username' | 'fullName' | 'avatarUrl'> | null>(
+    currentUser
+  );
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -99,7 +101,7 @@ export const MessagesPage: React.FC = () => {
     const optimisticMsg: DirectMessage = {
       id: `dm-${Date.now()}`,
       threadId: activeThread.id,
-      senderId: me.id,
+      senderId: me?.id ?? '',
       text: trimmed,
       createdAt: 'Just now',
       status: 'sent',
@@ -137,7 +139,7 @@ export const MessagesPage: React.FC = () => {
             type="button"
             className="flex items-center gap-1.5 text-lg font-bold tracking-tight text-[var(--sw-text)]"
           >
-            <span>{me.username}</span>
+            <span>{me?.username ?? 'Messages'}</span>
             <CaretDown size={16} weight="bold" />
           </button>
           <button
@@ -328,7 +330,7 @@ export const MessagesPage: React.FC = () => {
 
             <div className="flex-1 space-y-3 overflow-y-auto p-5">
               {activeThread.messages.map((msg) => {
-                const mine = msg.senderId === me.id;
+                const mine = msg.senderId === me?.id;
                 return (
                   <div key={msg.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
                     <div

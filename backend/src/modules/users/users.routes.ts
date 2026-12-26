@@ -3,8 +3,8 @@ import mongoose from 'mongoose';
 import { z } from 'zod';
 import { UserModel } from '../../models/User.js';
 import { FollowModel } from '../../models/Follow.js';
-import { NotificationModel } from '../../models/Notification.js';
 import { getRedis } from '../../config/redis.js';
+import { enqueueNotification } from '../../workers/queues.js';
 import { optionalAuth, requireAuth, type AuthRequest } from '../../middleware/auth.js';
 import { writeLimiter } from '../../middleware/rateLimit.js';
 
@@ -111,17 +111,6 @@ usersRouter.get('/suggested', optionalAuth, async (req: AuthRequest, res) => {
 
 usersRouter.get('/:usernameOrId', optionalAuth, async (req: AuthRequest, res) => {
   const param = String(req.params.usernameOrId);
-  const redis = getRedis();
-  const cacheKey = `user:profile:${param}`;
-
-  if (redis) {
-    const cached = await redis.get(cacheKey);
-    if (cached) {
-      res.json({ user: JSON.parse(cached) });
-      return;
-    }
-  }
-
   const query = mongoose.isValidObjectId(param) ? { _id: param } : { username: param.toLowerCase() };
   const user = await UserModel.findOne(query).lean<Record<string, unknown>>();
   if (!user) {
@@ -129,8 +118,28 @@ usersRouter.get('/:usernameOrId', optionalAuth, async (req: AuthRequest, res) =>
     return;
   }
 
+  const targetSettings = (user.settings ?? {}) as {
+    privacy?: { isPrivate?: boolean; blockedUserIds?: unknown[] };
+  };
+  const targetBlocked = (targetSettings.privacy?.blockedUserIds ?? []).map(String);
+  if (req.userId && targetBlocked.includes(req.userId)) {
+    res.status(404).json({ error: 'User not found' });
+    return;
+  }
+
+  if (req.userId) {
+    const viewer = await UserModel.findById(req.userId)
+      .select('settings.privacy.blockedUserIds')
+      .lean<{ settings?: { privacy?: { blockedUserIds?: unknown[] } } }>();
+    const viewerBlocked = (viewer?.settings?.privacy?.blockedUserIds ?? []).map(String);
+    if (viewerBlocked.includes(String(user._id))) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+  }
+
   const isFollowing = req.userId
-    ? Boolean(await FollowModel.exists({ followerId: req.userId, followingId: user._id }))
+    ? Boolean(await FollowModel.exists({ followerId: req.userId, followingId: user._id, status: 'accepted' }))
     : false;
 
   const payload = {
@@ -141,6 +150,7 @@ usersRouter.get('/:usernameOrId', optionalAuth, async (req: AuthRequest, res) =>
     coverUrl: user.coverUrl ?? '',
     bio: user.bio,
     isVerified: user.isVerified,
+    isPrivate: Boolean(targetSettings.privacy?.isPrivate),
     isFollowing,
     isOnline: user.isOnline,
     followersCount: user.followersCount,
@@ -148,41 +158,67 @@ usersRouter.get('/:usernameOrId', optionalAuth, async (req: AuthRequest, res) =>
     postsCount: user.postsCount,
   };
 
-  if (redis) {
-    await redis.set(cacheKey, JSON.stringify(payload), 'EX', 600);
-  }
   res.json({ user: payload });
 });
 
 usersRouter.post('/:id/follow', requireAuth, writeLimiter, async (req: AuthRequest, res) => {
   const targetId = String(req.params.id);
   const followerId = req.userId!;
-  if (!mongoose.isValidObjectId(targetId) || targetId === followerId) {
+  if (targetId === followerId) {
+    res.status(400).json({ error: 'You cannot follow your own account' });
+    return;
+  }
+  if (!mongoose.isValidObjectId(targetId)) {
     res.status(400).json({ error: 'Invalid target user' });
+    return;
+  }
+
+  const targetUser = await UserModel.findById(targetId)
+    .select('isPrivate settings.privacy')
+    .lean<{ isPrivate?: boolean; settings?: { privacy?: { isPrivate?: boolean; blockedUserIds?: unknown[] } } }>();
+  if (!targetUser) {
+    res.status(404).json({ error: 'User not found' });
+    return;
+  }
+
+  const meUser = await UserModel.findById(followerId)
+    .select('settings.privacy.blockedUserIds')
+    .lean<{ settings?: { privacy?: { blockedUserIds?: unknown[] } } }>();
+
+  const targetBlocked = (targetUser.settings?.privacy?.blockedUserIds ?? []).map(String);
+  const myBlocked = (meUser?.settings?.privacy?.blockedUserIds ?? []).map(String);
+  if (targetBlocked.includes(followerId) || myBlocked.includes(targetId)) {
+    res.status(403).json({ error: 'Action unavailable due to block settings' });
     return;
   }
 
   const existing = await FollowModel.findOne({ followerId, followingId: targetId });
   if (existing) {
     await existing.deleteOne();
-    await UserModel.updateOne({ _id: targetId }, { $inc: { followersCount: -1 } });
-    await UserModel.updateOne({ _id: followerId }, { $inc: { followingCount: -1 } });
-    res.json({ userId: targetId, isFollowing: false });
+    if (existing.status === 'accepted') {
+      await UserModel.updateOne({ _id: targetId, followersCount: { $gt: 0 } }, { $inc: { followersCount: -1 } });
+      await UserModel.updateOne({ _id: followerId, followingCount: { $gt: 0 } }, { $inc: { followingCount: -1 } });
+    }
+    res.json({ userId: targetId, isFollowing: false, status: 'none' });
     return;
   }
 
-  await FollowModel.create({ followerId, followingId: targetId, status: 'accepted' });
-  await UserModel.updateOne({ _id: targetId }, { $inc: { followersCount: 1 } });
-  await UserModel.updateOne({ _id: followerId }, { $inc: { followingCount: 1 } });
-  await NotificationModel.create({
+  const isTargetPrivate = Boolean(targetUser.settings?.privacy?.isPrivate ?? targetUser.isPrivate);
+  const status = isTargetPrivate ? 'pending' : 'accepted';
+  await FollowModel.create({ followerId, followingId: targetId, status });
+  if (status === 'accepted') {
+    await UserModel.updateOne({ _id: targetId }, { $inc: { followersCount: 1 } });
+    await UserModel.updateOne({ _id: followerId }, { $inc: { followingCount: 1 } });
+  }
+  void enqueueNotification({
     recipientId: targetId,
     actorId: followerId,
     type: 'follow',
     entityId: followerId,
-    message: 'started following you.',
+    message: status === 'pending' ? 'requested to follow you.' : 'started following you.',
   });
 
-  res.json({ userId: targetId, isFollowing: true });
+  res.json({ userId: targetId, isFollowing: status === 'accepted', status });
 });
 
 usersRouter.get('/:id/followers', async (req, res) => {

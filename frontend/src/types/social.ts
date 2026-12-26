@@ -43,6 +43,7 @@ export interface CommentItem {
 export interface PostItem {
   __typename: 'Post';
   id: string;
+  type?: 'post' | 'reel';
   author: UserSummary;
   location?: string;
   audioTrack?: string;
@@ -50,8 +51,12 @@ export interface PostItem {
   caption: string;
   likesCount: number;
   commentsCount: number;
+  viewsCount?: number;
   isLiked: boolean;
   isSaved: boolean;
+  hideLikeCount?: boolean;
+  commentsDisabled?: boolean;
+  allowReuse?: boolean;
   createdAt: string;
   previewComments: CommentItem[];
 }
@@ -74,10 +79,13 @@ export interface StoryItem {
 
 export interface NotificationItem {
   id: string;
-  type: 'like' | 'comment' | 'follow' | 'mention';
+  type: 'like' | 'comment' | 'follow' | 'mention' | 'dm';
   actor: UserSummary;
   message: string;
+  count?: number;
+  bucket?: 'today' | 'this_week' | 'earlier';
   postId?: string;
+  postThumbnail?: string;
   createdAt: string;
   read: boolean;
 }

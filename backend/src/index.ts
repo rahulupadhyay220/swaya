@@ -7,9 +7,9 @@ import jwt from 'jsonwebtoken';
 import { ApolloServer } from '@apollo/server';
 import { expressMiddleware } from '@apollo/server/express4';
 import { env } from './config/env.js';
-import { connectMongo, isMongoReady } from './config/db.js';
-import { connectRedis } from './config/redis.js';
-import { initWorkers } from './workers/queues.js';
+import { connectMongo, closeMongo, isMongoReady } from './config/db.js';
+import { connectRedis, closeRedis } from './config/redis.js';
+import { closeWorkers, initWorkers } from './workers/queues.js';
 import { initSocketIO } from './realtime/socket.js';
 import { typeDefs } from './graphql/typeDefs.js';
 import { resolvers } from './graphql/resolvers.js';
@@ -21,6 +21,8 @@ import { storiesRouter } from './modules/stories/stories.routes.js';
 import { chatRouter } from './modules/chat/chat.routes.js';
 import { notificationsRouter } from './modules/notifications/notifications.routes.js';
 import { searchRouter } from './modules/search/search.routes.js';
+import { settingsRouter } from './modules/settings/settings.routes.js';
+import { accountRouter } from './modules/account/account.routes.js';
 
 async function bootstrap() {
   await connectMongo();
@@ -41,7 +43,7 @@ async function bootstrap() {
     cors({
       origin: (origin, cb) => {
         if (!origin || allowedOrigins.includes(origin)) return cb(null, true);
-        return cb(null, true);
+        return cb(new Error('Not allowed by CORS'));
       },
       credentials: true,
     })
@@ -71,6 +73,8 @@ async function bootstrap() {
   app.use('/api/conversations', chatRouter);
   app.use('/api/chat/threads', chatRouter);
   app.use('/api/notifications', notificationsRouter);
+  app.use('/api/settings', settingsRouter);
+  app.use('/api/account', accountRouter);
   app.use('/api', searchRouter);
 
   // GraphQL endpoint for Apollo Client (verifies Bearer JWT in context)
@@ -95,6 +99,16 @@ async function bootstrap() {
   httpServer.listen(env.port, () => {
     console.log(`[SWAYA Backend] API ready at http://localhost:${env.port}`);
   });
+
+  const shutdown = async (signal: string) => {
+    console.log(`[SWAYA Backend] Received ${signal}, shutting down gracefully...`);
+    httpServer.close();
+    await Promise.allSettled([closeWorkers(), closeRedis(), closeMongo()]);
+    process.exit(0);
+  };
+
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
 }
 
 void bootstrap();

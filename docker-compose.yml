@@ -4,7 +4,7 @@ services:
     container_name: swaya-redis
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     command: redis-server --appendonly yes
     volumes:
       - swaya_redis_data:/data
@@ -19,7 +19,7 @@ services:
     container_name: swaya-mongodb
     restart: unless-stopped
     ports:
-      - "27017:27017"
+      - "127.0.0.1:27017:27017"
     volumes:
       - swaya_mongo_data:/data/db
     healthcheck:

@@ -4,8 +4,8 @@ import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { ErrorBoundary } from 'react-error-boundary';
 import type { AppDispatch, RootState } from '@/store';
-import { logoutUser, setCurrentUser } from '@/store/uiSlice';
-import { clearStoredToken, fetchMeRequest, getStoredToken } from '@/lib/apiClient';
+import { logoutUser, setCurrentUser, setUnreadNotifications } from '@/store/uiSlice';
+import { AuthExpiredError, apiFetch, clearStoredToken, fetchMeRequest, getStoredToken } from '@/lib/apiClient';
 import { useRealtime } from '@/hooks/useRealtime';
 import { SidebarNav } from '@/components/layout/SidebarNav';
 import { BottomNav, MobileTopBar } from '@/components/layout/BottomNav';
@@ -19,7 +19,11 @@ const SearchPage = lazy(() => import('@/pages/SearchPage'));
 const ReelsPage = lazy(() => import('@/pages/ReelsPage'));
 const MessagesPage = lazy(() => import('@/pages/MessagesPage'));
 const ProfilePage = lazy(() => import('@/pages/ProfilePage'));
+const SavedPage = lazy(() => import('@/pages/SavedPage'));
 const SettingsPage = lazy(() => import('@/pages/SettingsPage'));
+const SwayaAccountPage = lazy(() => import('@/pages/SwayaAccountPage'));
+const StorySettingsPage = lazy(() => import('@/pages/StorySettingsPage'));
+const ResetPasswordPage = lazy(() => import('@/pages/ResetPasswordPage'));
 const NotificationsPage = lazy(() => import('@/pages/NotificationsPage'));
 const AuthPage = lazy(() => import('@/pages/AuthPage'));
 
@@ -48,10 +52,19 @@ export const App: React.FC = () => {
     let cancelled = false;
     fetchMeRequest()
       .then((res) => {
-        if (!cancelled) dispatch(setCurrentUser(res.user));
-      })
-      .catch(() => {
         if (!cancelled) {
+          dispatch(setCurrentUser(res.user));
+          void apiFetch<{ unreadCount?: number }>('/api/notifications')
+            .then((n) => {
+              if (!cancelled && typeof n.unreadCount === 'number') {
+                dispatch(setUnreadNotifications(n.unreadCount));
+              }
+            })
+            .catch(() => undefined);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled && err instanceof AuthExpiredError) {
           clearStoredToken();
           dispatch(logoutUser());
         }
@@ -110,6 +123,7 @@ export const App: React.FC = () => {
                   path="/login"
                   element={isAuthenticated ? <Navigate to="/" replace /> : <AuthPage />}
                 />
+                <Route path="/reset-password" element={<ResetPasswordPage />} />
                 <Route
                   path="/"
                   element={
@@ -151,7 +165,55 @@ export const App: React.FC = () => {
                   }
                 />
                 <Route
+                  path="/profile/:username"
+                  element={
+                    <ProtectedRoute>
+                      <ProfilePage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/saved"
+                  element={
+                    <ProtectedRoute>
+                      <SavedPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
                   path="/settings"
+                  element={
+                    <ProtectedRoute>
+                      <SettingsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/settings/account"
+                  element={
+                    <ProtectedRoute>
+                      <SwayaAccountPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/settings/account/:subview"
+                  element={
+                    <ProtectedRoute>
+                      <SwayaAccountPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/settings/stories"
+                  element={
+                    <ProtectedRoute>
+                      <StorySettingsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/settings/:section"
                   element={
                     <ProtectedRoute>
                       <SettingsPage />

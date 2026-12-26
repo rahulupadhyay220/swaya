@@ -15,7 +15,7 @@ import uiReducer from './uiSlice';
 const persistConfig = {
   key: 'swaya-ui-v1',
   storage,
-  whitelist: ['theme', 'language', 'globalMuted', 'sidebarCollapsed', 'isAuthenticated'],
+  whitelist: ['theme', 'language', 'globalMuted', 'sidebarCollapsed', 'isAuthenticated', 'currentUser'],
 };
 
 const rootReducer = combineReducers({

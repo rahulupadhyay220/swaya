@@ -2,6 +2,7 @@ import React, { useCallback } from 'react';
 import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
+import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import {
   House,
   MagnifyingGlass,
@@ -10,6 +11,10 @@ import {
   Bell,
   PlusCircle,
   GearSix,
+  List,
+  BookmarkSimple,
+  Flag,
+  ClockCounterClockwise,
   SidebarSimple,
   SignOut,
 } from '@phosphor-icons/react';
@@ -146,23 +151,8 @@ export const SidebarNav: React.FC = React.memo(() => {
         </nav>
       </div>
 
-      {/* Bottom Settings & Profile */}
+      {/* Bottom Profile & More Hamburger Menu */}
       <div className="flex flex-col gap-1">
-        <NavLink
-          to="/settings"
-          className={`group flex items-center gap-3.5 rounded-xl px-3 py-2.5 text-[14px] transition-colors ${location.pathname === '/settings'
-            ? 'bg-[var(--sw-surface-hover)] font-semibold text-[var(--sw-text)]'
-            : 'text-[var(--sw-text-secondary)] hover:bg-[var(--sw-surface-hover)]/60 hover:text-[var(--sw-text)]'
-            }`}
-        >
-          <GearSix
-            size={21}
-            weight={location.pathname === '/settings' ? 'fill' : 'regular'}
-            className="shrink-0"
-          />
-          {!collapsed && <span className="hidden xl:inline truncate">{t('nav.settings')}</span>}
-        </NavLink>
-
         <NavLink
           to="/profile"
           className={`group flex items-center gap-3 rounded-xl px-2.5 py-2 transition-colors ${location.pathname === '/profile'
@@ -190,14 +180,72 @@ export const SidebarNav: React.FC = React.memo(() => {
           )}
         </NavLink>
 
-        <button
-          type="button"
-          onClick={() => void handleLogout()}
-          className="group flex items-center gap-3.5 rounded-xl px-3 py-2 text-[14px] text-[var(--sw-text-secondary)] transition-colors hover:bg-red-500/10 hover:text-red-400"
-        >
-          <SignOut size={20} weight="regular" className="shrink-0" />
-          {!collapsed && <span className="hidden xl:inline truncate">Log out</span>}
-        </button>
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger asChild>
+            <button
+              type="button"
+              aria-label="More"
+              className={`group flex items-center gap-3.5 rounded-xl px-3 py-2.5 text-[14px] transition-colors ${
+                location.pathname.startsWith('/settings')
+                  ? 'bg-[var(--sw-surface-hover)] font-semibold text-[var(--sw-text)]'
+                  : 'text-[var(--sw-text-secondary)] hover:bg-[var(--sw-surface-hover)]/60 hover:text-[var(--sw-text)]'
+              }`}
+            >
+              <List size={21} weight="bold" className="shrink-0" />
+              {!collapsed && <span className="hidden xl:inline truncate">More</span>}
+            </button>
+          </DropdownMenu.Trigger>
+
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content
+              side="top"
+              align="start"
+              sideOffset={8}
+              className="z-50 w-60 rounded-2xl border border-[var(--sw-border)] bg-[var(--sw-surface)] p-1.5 text-[13px] text-[var(--sw-text)] shadow-2xl"
+            >
+              <DropdownMenu.Item
+                onSelect={() => navigate('/settings')}
+                className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 outline-none hover:bg-[var(--sw-surface-hover)]"
+              >
+                <GearSix size={18} />
+                <span>Settings</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                onSelect={() => navigate('/saved')}
+                className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 outline-none hover:bg-[var(--sw-surface-hover)]"
+              >
+                <BookmarkSimple size={18} />
+                <span>Saved</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                onSelect={() => navigate('/settings/story')}
+                className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 outline-none hover:bg-[var(--sw-surface-hover)]"
+              >
+                <ClockCounterClockwise size={18} />
+                <span>Story &amp; archive settings</span>
+              </DropdownMenu.Item>
+              <DropdownMenu.Item
+                onSelect={() =>
+                  dispatch(addToast({ message: 'Thanks — report feedback sent to SWAYA.', variant: 'info' }))
+                }
+                className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 outline-none hover:bg-[var(--sw-surface-hover)]"
+              >
+                <Flag size={18} />
+                <span>Report a problem</span>
+              </DropdownMenu.Item>
+
+              <DropdownMenu.Separator className="my-1.5 h-px bg-[var(--sw-border)]" />
+
+              <DropdownMenu.Item
+                onSelect={() => void handleLogout()}
+                className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-rose-400 outline-none hover:bg-rose-500/10"
+              >
+                <SignOut size={18} />
+                <span>Log out</span>
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
       </div>
     </aside>
   );

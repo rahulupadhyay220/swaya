@@ -1,13 +1,12 @@
 import React, { useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { useMutation, useApolloClient } from '@apollo/client';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { X } from 'lucide-react';
 import { ADD_COMMENT, POST_FIELDS } from '@/graphql/operations';
-import { CURRENT_USER } from '@/mocks/data';
 import { addToast, pushModal } from '@/store/uiSlice';
-import type { AppDispatch } from '@/store';
+import type { AppDispatch, RootState } from '@/store';
 import type { PostItem } from '@/types/social';
 
 interface CommentSectionProps {
@@ -17,6 +16,7 @@ interface CommentSectionProps {
 export const CommentSection: React.FC<CommentSectionProps> = React.memo(({ post }) => {
   const { t } = useTranslation();
   const dispatch = useDispatch<AppDispatch>();
+  const currentUser = useSelector((s: RootState) => s.ui.currentUser);
   const [text, setText] = useState('');
   const [addComment] = useMutation(ADD_COMMENT);
 
@@ -29,18 +29,27 @@ export const CommentSection: React.FC<CommentSectionProps> = React.memo(({ post 
     try {
       await addComment({
         variables: { postId: post.id, text: trimmed },
-        optimisticResponse: {
-          addComment: {
-            __typename: 'Comment',
-            id: `temp-${Date.now()}`,
-            postId: post.id,
-            text: trimmed,
-            createdAt: 'Just now',
-            likesCount: 0,
-            isLiked: false,
-            author: CURRENT_USER,
-          },
-        },
+        optimisticResponse: currentUser
+          ? {
+              addComment: {
+                __typename: 'Comment',
+                id: `temp-${Date.now()}`,
+                postId: post.id,
+                text: trimmed,
+                createdAt: 'Just now',
+                likesCount: 0,
+                isLiked: false,
+                author: {
+                  __typename: 'User',
+                  id: currentUser.id,
+                  username: currentUser.username,
+                  fullName: currentUser.fullName,
+                  avatarUrl: currentUser.avatarUrl,
+                  isVerified: currentUser.isVerified ?? false,
+                },
+              },
+            }
+          : undefined,
         update(cache, { data }) {
           if (!data?.addComment) return;
           cache.modify({

@@ -8,12 +8,10 @@ import {
   MonitorPlay,
   Bell,
   PaperPlaneTilt,
-  GearSix,
+  List,
 } from '@phosphor-icons/react';
 import { pushModal } from '@/store/uiSlice';
 import type { AppDispatch, RootState } from '@/store';
-import { CURRENT_USER } from '@/mocks/data';
-import { SymbioteThemeToggle } from '@/components/ui/SymbioteThemeToggle';
 
 export const MobileTopBar: React.FC = React.memo(() => {
   const unreadNotifications = useSelector((s: RootState) => s.ui.unreadNotifications);
@@ -25,7 +23,6 @@ export const MobileTopBar: React.FC = React.memo(() => {
         <img src="/wordmark.jpg" alt="SWAYA" className="h-9 w-32 rounded-lg bg-white object-contain px-1.5 py-0.5" />
       </NavLink>
       <div className="flex items-center gap-2.5">
-        <SymbioteThemeToggle compact />
         <NavLink
           to="/notifications"
           className="relative p-1.5 text-[var(--sw-text)]"
@@ -46,8 +43,8 @@ export const MobileTopBar: React.FC = React.memo(() => {
             </span>
           )}
         </NavLink>
-        <NavLink to="/settings" className="p-1.5 text-[var(--sw-text)]" aria-label="Settings">
-          <GearSix size={22} weight="regular" />
+        <NavLink to="/settings" className="p-1.5 text-[var(--sw-text)]" aria-label="More">
+          <List size={22} weight="regular" />
         </NavLink>
       </div>
     </header>
@@ -58,6 +55,7 @@ MobileTopBar.displayName = 'MobileTopBar';
 export const BottomNav: React.FC = React.memo(() => {
   const dispatch = useDispatch<AppDispatch>();
   const location = useLocation();
+  const currentUser = useSelector((s: RootState) => s.ui.currentUser);
 
   return (
     <nav className="fixed bottom-3 inset-x-4 z-30 flex h-14 items-center justify-around rounded-2xl border border-[var(--sw-border)] swaya-glass px-2 shadow-2xl md:hidden">
@@ -91,12 +89,18 @@ export const BottomNav: React.FC = React.memo(() => {
         <MonitorPlay size={22} weight={location.pathname === '/reels' ? 'fill' : 'regular'} />
       </NavLink>
       <NavLink to="/profile" aria-label="Profile" className="p-1.5">
-        <img
-          src={CURRENT_USER.avatarUrl}
-          alt={CURRENT_USER.username}
-          className={`h-6 w-6 rounded-full object-cover ${location.pathname === '/profile' ? 'ring-2 ring-[var(--sw-accent)]' : ''
-            }`}
-        />
+        {currentUser?.avatarUrl ? (
+          <img
+            src={currentUser.avatarUrl}
+            alt={currentUser.username}
+            className={`h-6 w-6 rounded-full object-cover ${location.pathname === '/profile' ? 'ring-2 ring-[var(--sw-accent)]' : ''
+              }`}
+          />
+        ) : (
+          <div className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--sw-surface-elevated)] text-[10px] font-semibold uppercase text-[var(--sw-text)]">
+            {currentUser?.username?.[0] ?? 'S'}
+          </div>
+        )}
       </NavLink>
     </nav>
   );

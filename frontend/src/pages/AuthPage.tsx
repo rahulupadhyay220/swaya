@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { useDispatch } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { AlertCircle, ArrowRight, Eye, EyeOff, Loader2, ShieldCheck } from 'lucide-react';
 import { apolloClient } from '@/graphql/apolloClient';
 import { loginRequest, registerRequest, setStoredToken } from '@/lib/apiClient';
 import { addToast, setAuthenticated, setCurrentUser } from '@/store/uiSlice';
+import { ForgotPasswordModal } from '@/components/auth/ForgotPasswordModal';
 import type { AppDispatch } from '@/store';
 
 type AuthMode = 'login' | 'register';
@@ -25,6 +26,14 @@ export const AuthPage: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [twoFactorStep, setTwoFactorStep] = useState<{
+    maskedContact: string;
+    method: string;
+    devOtp?: string;
+  } | null>(null);
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [rememberDevice, setRememberDevice] = useState(true);
+  const [forgotOpen, setForgotOpen] = useState(false);
 
   const switchMode = (nextMode: AuthMode) => {
     setMode(nextMode);
@@ -81,26 +90,43 @@ export const AuthPage: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const data =
-        mode === 'login'
-          ? await loginRequest(identifier.trim(), password)
-          : await registerRequest({
-              username: username.trim().toLowerCase(),
-              fullName: fullName.trim(),
-              email: email.trim().toLowerCase(),
-              password,
-            });
+      if (mode === 'login') {
+        const res = await loginRequest(identifier.trim(), password, {
+          twoFactorCode: twoFactorStep ? twoFactorCode.trim() : undefined,
+          rememberDevice: twoFactorStep ? rememberDevice : undefined,
+        });
+        if ('requires2FA' in res && res.requires2FA) {
+          setTwoFactorStep({
+            maskedContact: res.maskedContact,
+            method: res.method,
+            devOtp: res.devOtp,
+          });
+          setLoading(false);
+          return;
+        }
+        if ('token' in res) {
+          setStoredToken(res.token);
+          dispatch(setCurrentUser(res.user));
+          dispatch(setAuthenticated(true));
+          await apolloClient.resetStore().catch(() => undefined);
+          dispatch(addToast({ message: `Welcome back, @${res.user.username}`, variant: 'success' }));
+          navigate('/', { replace: true });
+        }
+        return;
+      }
+
+      const data = await registerRequest({
+        username: username.trim().toLowerCase(),
+        fullName: fullName.trim(),
+        email: email.trim().toLowerCase(),
+        password,
+      });
 
       setStoredToken(data.token);
       dispatch(setCurrentUser(data.user));
       dispatch(setAuthenticated(true));
       await apolloClient.resetStore().catch(() => undefined);
-      dispatch(
-        addToast({
-          message: mode === 'login' ? `Welcome back, @${data.user.username}` : `Welcome to SWAYA, @${data.user.username}`,
-          variant: 'success',
-        })
-      );
+      dispatch(addToast({ message: `Welcome to SWAYA, @${data.user.username}`, variant: 'success' }));
       navigate('/', { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Authentication failed. Please try again.');
@@ -175,7 +201,7 @@ export const AuthPage: React.FC = () => {
                 name="identifier"
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
-                placeholder="aria.vance or you@example.com"
+                placeholder="username or you@example.com"
                 autoComplete="username"
                 className="w-full rounded-xl border border-[var(--sw-border)] bg-[var(--sw-bg)] px-3.5 py-2.5 text-sm outline-none transition-colors focus:border-[var(--sw-accent)]"
               />
@@ -262,6 +288,48 @@ export const AuthPage: React.FC = () => {
             </div>
           </div>
 
+          {twoFactorStep && mode === 'login' && (
+            <div className="rounded-xl border border-[var(--sw-accent)]/40 bg-[var(--sw-accent)]/10 p-3.5 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                <ShieldCheck className="h-4 w-4 text-[var(--sw-accent)]" />
+                <span>Two-factor authentication</span>
+              </div>
+              <p className="text-[11px] text-[var(--sw-text-secondary)]">
+                {twoFactorStep.method === 'auth_app'
+                  ? 'Enter the 6-digit code from Google Authenticator / Duo (or a backup code).'
+                  : `Enter the 6-digit login code sent to ${twoFactorStep.maskedContact} (or a backup code).`}
+                {twoFactorStep.devOtp ? ` Dev code: ${twoFactorStep.devOtp}` : ''}
+              </p>
+              <input
+                type="text"
+                value={twoFactorCode}
+                onChange={(e) => setTwoFactorCode(e.target.value)}
+                placeholder="6-digit code or backup code"
+                className="w-full rounded-lg border border-[var(--sw-border)] bg-[var(--sw-bg)] px-3 py-2 text-sm outline-none focus:border-[var(--sw-accent)]"
+              />
+              <label className="flex items-center gap-2 text-[11px] text-[var(--sw-text-secondary)]">
+                <input
+                  type="checkbox"
+                  checked={rememberDevice}
+                  onChange={(e) => setRememberDevice(e.target.checked)}
+                />
+                <span>Trust this device</span>
+              </label>
+            </div>
+          )}
+
+          {mode === 'login' && (
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setForgotOpen(true)}
+                className="text-xs font-medium text-[var(--sw-accent)] hover:underline"
+              >
+                Forgot your password?
+              </button>
+            </div>
+          )}
+
           <button
             type="submit"
             disabled={loading}
@@ -281,6 +349,7 @@ export const AuthPage: React.FC = () => {
           </button>
         </form>
       </div>
+      <ForgotPasswordModal open={forgotOpen} onOpenChange={setForgotOpen} />
     </div>
   );
 };

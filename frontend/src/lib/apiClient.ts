@@ -28,6 +28,27 @@ export interface AuthResponse {
   user: AuthUser;
 }
 
+export type LoginResult =
+  | AuthResponse
+  | {
+      requires2FA: true;
+      method: string;
+      maskedContact: string;
+      devOtp?: string;
+    };
+
+export function getOrCreateDeviceId(): string {
+  const key = 'swaya_device_id';
+  let id = localStorage.getItem(key);
+  if (!id) {
+    id = typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    localStorage.setItem(key, id);
+  }
+  return id;
+}
+
 function extractErrorMessage(body: unknown, fallback: string): string {
   if (!body || typeof body !== 'object') return fallback;
   const err = (body as { error?: unknown }).error;
@@ -42,17 +63,27 @@ function extractErrorMessage(body: unknown, fallback: string): string {
   return fallback;
 }
 
-export async function loginRequest(identifier: string, password: string): Promise<AuthResponse> {
+export async function loginRequest(
+  identifier: string,
+  password: string,
+  opts?: { twoFactorCode?: string; rememberDevice?: boolean }
+): Promise<LoginResult> {
   const res = await fetch('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ identifier, password }),
+    body: JSON.stringify({
+      identifier,
+      password,
+      trustedDeviceId: getOrCreateDeviceId(),
+      twoFactorCode: opts?.twoFactorCode,
+      rememberDevice: opts?.rememberDevice,
+    }),
   });
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     throw new Error(extractErrorMessage(data, 'Invalid username/email or password'));
   }
-  return data as AuthResponse;
+  return data as LoginResult;
 }
 
 export async function registerRequest(payload: {
@@ -90,10 +121,17 @@ export async function logoutRequest(): Promise<void> {
   }
 }
 
+export class AuthExpiredError extends Error {
+  constructor(message = 'Session expired. Please sign in again.') {
+    super(message);
+    this.name = 'AuthExpiredError';
+  }
+}
+
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getStoredToken();
   if (!token) {
-    throw new Error('Authentication required');
+    throw new AuthExpiredError('Authentication required');
   }
 
   const res = await fetch(path, {
@@ -107,7 +145,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 
   if (res.status === 401) {
     clearStoredToken();
-    throw new Error('Session expired. Please sign in again.');
+    throw new AuthExpiredError('Session expired. Please sign in again.');
   }
 
   if (!res.ok) {

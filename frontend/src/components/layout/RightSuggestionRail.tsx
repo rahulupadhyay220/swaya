@@ -1,17 +1,17 @@
 import React from 'react';
 import { useMutation, useQuery } from '@apollo/client';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { BadgeCheck } from 'lucide-react';
-import { CURRENT_USER } from '@/mocks/data';
 import { FOLLOW_USER, GET_SUGGESTED_USERS } from '@/graphql/operations';
 import { addToast } from '@/store/uiSlice';
-import type { AppDispatch } from '@/store';
+import type { AppDispatch, RootState } from '@/store';
 import type { UserSummary } from '@/types/social';
 
 export const RightSuggestionRail: React.FC = React.memo(() => {
   const { t } = useTranslation();
   const dispatch = useDispatch<AppDispatch>();
+  const currentUser = useSelector((s: RootState) => s.ui.currentUser);
   const { data } = useQuery<{ suggestedUsers: UserSummary[] }>(GET_SUGGESTED_USERS);
   const [followUser] = useMutation(FOLLOW_USER);
 
@@ -34,20 +34,22 @@ export const RightSuggestionRail: React.FC = React.memo(() => {
 
   return (
     <aside className="hidden xl:block w-[320px] shrink-0 pt-6 ps-8">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <img
-            src={CURRENT_USER.avatarUrl}
-            alt={CURRENT_USER.username}
-            className="h-11 w-11 rounded-full object-cover"
-          />
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">{CURRENT_USER.username}</p>
-            <p className="truncate text-xs text-[var(--sw-text-secondary)]">{CURRENT_USER.fullName}</p>
+      {currentUser && (
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <img
+              src={currentUser.avatarUrl}
+              alt={currentUser.username}
+              className="h-11 w-11 rounded-full object-cover"
+            />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold">{currentUser.username}</p>
+              <p className="truncate text-xs text-[var(--sw-text-secondary)]">{currentUser.fullName}</p>
+            </div>
           </div>
+          <span className="text-xs font-semibold text-[var(--sw-accent)]">Switch</span>
         </div>
-        <span className="text-xs font-semibold text-[var(--sw-accent)]">Switch</span>
-      </div>
+      )}
 
       <div className="mt-6">
         <div className="mb-3 flex items-center justify-between">

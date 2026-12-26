@@ -4,6 +4,8 @@ const NotificationSchema = new Schema(
   {
     recipientId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     actorId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    actorIds: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
+    count: { type: Number, default: 1 },
     type: {
       type: String,
       enum: ['like', 'comment', 'follow', 'mention', 'dm'],

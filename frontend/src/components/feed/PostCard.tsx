@@ -1,11 +1,11 @@
 import React, { useCallback } from 'react';
 import { useMutation } from '@apollo/client';
 import { ErrorBoundary } from 'react-error-boundary';
-import { useDispatch } from 'react-redux';
+import { useDispatch, useSelector } from 'react-redux';
 import { BadgeCheck } from 'lucide-react';
 import { FOLLOW_USER, LIKE_POST, SAVE_POST } from '@/graphql/operations';
 import { addToast } from '@/store/uiSlice';
-import type { AppDispatch } from '@/store';
+import type { AppDispatch, RootState } from '@/store';
 import type { PostItem } from '@/types/social';
 import { UserHeader } from './UserHeader';
 import { ImageGallery } from './ImageGallery';
@@ -26,6 +26,10 @@ function formatStat(n?: number): string {
 
 export const PostCard: React.FC<PostCardProps> = React.memo(({ post }) => {
   const dispatch = useDispatch<AppDispatch>();
+  const currentUser = useSelector((s: RootState) => s.ui.currentUser);
+  const isOwnPost =
+    Boolean(currentUser) &&
+    (currentUser?.id === post.author.id || currentUser?.username === post.author.username);
   const [likePost] = useMutation(LIKE_POST);
   const [savePost] = useMutation(SAVE_POST);
   const [followUser] = useMutation(FOLLOW_USER);
@@ -74,6 +78,7 @@ export const PostCard: React.FC<PostCardProps> = React.memo(({ post }) => {
   }, [savePost, post.id, post.isSaved, dispatch]);
 
   const handleToggleFollow = useCallback(async () => {
+    if (isOwnPost) return;
     try {
       await followUser({
         variables: { userId: post.author.id },
@@ -88,7 +93,7 @@ export const PostCard: React.FC<PostCardProps> = React.memo(({ post }) => {
     } catch {
       dispatch(addToast({ message: 'Failed to update follow status', variant: 'error' }));
     }
-  }, [followUser, post.author.id, post.author.isFollowing, dispatch]);
+  }, [followUser, post.author.id, post.author.isFollowing, dispatch, isOwnPost]);
 
   const firstMedia = post.media[0];
 
@@ -112,17 +117,19 @@ export const PostCard: React.FC<PostCardProps> = React.memo(({ post }) => {
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => void handleToggleFollow()}
-                  className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold transition-colors ${
-                    post.author.isFollowing
-                      ? 'border border-[var(--sw-border)] text-[var(--sw-text-secondary)] hover:text-[var(--sw-text)]'
-                      : 'bg-[var(--sw-accent)] text-[var(--sw-accent-ink)] hover:bg-[var(--sw-accent-hover)]'
-                  }`}
-                >
-                  {post.author.isFollowing ? 'Following' : 'Follow'}
-                </button>
+                {!isOwnPost && (
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleFollow()}
+                    className={`shrink-0 rounded-full px-3 py-1 text-[11px] font-semibold transition-colors ${
+                      post.author.isFollowing
+                        ? 'border border-[var(--sw-border)] text-[var(--sw-text-secondary)] hover:text-[var(--sw-text)]'
+                        : 'bg-[var(--sw-accent)] text-[var(--sw-accent-ink)] hover:bg-[var(--sw-accent-hover)]'
+                    }`}
+                  >
+                    {post.author.isFollowing ? 'Following' : 'Follow'}
+                  </button>
+                )}
               </div>
 
               {post.author.bio && (

@@ -28,6 +28,9 @@ const PostSchema = new Schema(
     commentsCount: { type: Number, default: 0 },
     viewsCount: { type: Number, default: 0 },
     savedBy: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
+    hideLikeCount: { type: Boolean, default: false },
+    commentsDisabled: { type: Boolean, default: false },
+    allowReuse: { type: Boolean, default: true },
     isArchived: { type: Boolean, default: false },
   },
   { timestamps: true }

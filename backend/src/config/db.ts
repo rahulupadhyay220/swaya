@@ -11,6 +11,13 @@ export async function connectMongo(): Promise<void> {
   }
   await mongoose.connect(env.mongoUri, {
     dbName: env.mongoDbName,
+    maxPoolSize: env.mongoMaxPoolSize,
   });
-  console.log(`[DB] Connected to MongoDB (${env.mongoDbName}).`);
+  console.log(`[DB] Connected to MongoDB (${env.mongoDbName}, maxPoolSize=${env.mongoMaxPoolSize}).`);
+}
+
+export async function closeMongo(): Promise<void> {
+  if (mongoose.connection.readyState !== 0) {
+    await mongoose.connection.close();
+  }
 }

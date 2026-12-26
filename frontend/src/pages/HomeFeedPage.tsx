@@ -52,31 +52,37 @@ export const HomeFeedPage: React.FC = () => {
     tab === 'following' ? posts.filter((p) => p.author.isFollowing) : posts;
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 pt-6 pb-20 sm:px-8">
-      {/* Clean Editorial Page Header */}
-      <div className="flex items-center justify-between pb-4">
+    <div className="mx-auto w-full max-w-5xl px-4 pb-20 sm:px-8">
+      {/* Sticky Translucent Feed Header */}
+      <div className="sticky top-0 z-20 -mx-4 mb-4 flex items-center justify-between border-b border-[var(--sw-border-subtle)] bg-[var(--sw-bg)]/85 px-4 py-3 backdrop-blur-md sm:-mx-8 sm:px-8">
         <div className="flex items-center gap-6">
           <button
             type="button"
             onClick={() => setTab('latest')}
-            className={`text-sm font-semibold transition-colors ${
+            className={`relative py-1 text-sm font-semibold transition-colors ${
               tab === 'latest'
                 ? 'text-[var(--sw-text)]'
                 : 'text-[var(--sw-text-muted)] hover:text-[var(--sw-text-secondary)]'
             }`}
           >
             For you
+            {tab === 'latest' && (
+              <span className="absolute inset-x-0 -bottom-3 h-0.5 rounded-full bg-[var(--sw-accent)]" />
+            )}
           </button>
           <button
             type="button"
             onClick={() => setTab('following')}
-            className={`text-sm font-semibold transition-colors ${
+            className={`relative py-1 text-sm font-semibold transition-colors ${
               tab === 'following'
                 ? 'text-[var(--sw-text)]'
                 : 'text-[var(--sw-text-muted)] hover:text-[var(--sw-text-secondary)]'
             }`}
           >
             Following
+            {tab === 'following' && (
+              <span className="absolute inset-x-0 -bottom-3 h-0.5 rounded-full bg-[var(--sw-accent)]" />
+            )}
           </button>
         </div>
 
@@ -87,7 +93,7 @@ export const HomeFeedPage: React.FC = () => {
           <button
             type="button"
             onClick={() => dispatch(pushModal({ type: 'createPost' }))}
-            className="flex items-center gap-1.5 rounded-full bg-[var(--sw-accent)] px-4 py-1.5 text-xs font-semibold text-[var(--sw-accent-ink)] transition-colors hover:bg-[var(--sw-accent-hover)]"
+            className="flex items-center gap-1.5 rounded-full bg-[var(--sw-accent)] px-4 py-1.5 text-xs font-semibold text-[var(--sw-accent-ink)] shadow-sm transition-all hover:bg-[var(--sw-accent-hover)] active:scale-95"
           >
             <Plus size={14} weight="bold" />
             New post
@@ -116,7 +122,7 @@ export const HomeFeedPage: React.FC = () => {
       <StoryTray stories={storiesData?.stories ?? []} loading={storiesLoading} />
 
       {/* Vertical Series Feed */}
-      <div className="mt-5">
+      <div className={(storiesData?.stories?.length ?? 0) > 0 ? 'mt-4' : 'mt-1'}>
         {!feedLoading && !feedError && visiblePosts.length === 0 ? (
           <div className="swaya-card py-14 text-center text-sm text-[var(--sw-text-secondary)]">
             {tab === 'following'

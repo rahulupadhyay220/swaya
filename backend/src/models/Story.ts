@@ -7,6 +7,10 @@ const StorySchema = new Schema(
     mediaType: { type: String, enum: ['image', 'video'], default: 'image' },
     caption: { type: String, default: '' },
     viewers: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
+    isArchived: { type: Boolean, default: false, index: true },
+    audience: { type: String, enum: ['everyone', 'close_friends'], default: 'everyone' },
+    allowComments: { type: Boolean, default: true },
+    isAiGenerated: { type: Boolean, default: false },
     expiresAt: {
       type: Date,
       required: true,
@@ -16,7 +20,11 @@ const StorySchema = new Schema(
   { timestamps: true }
 );
 
-// 24-hour MongoDB TTL index: automatically purges expired stories
-StorySchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+// Partial TTL index: only auto-deletes non-archived stories after 24h; archived stories are preserved.
+StorySchema.index(
+  { expiresAt: 1 },
+  { expireAfterSeconds: 0, partialFilterExpression: { isArchived: false } }
+);
+StorySchema.index({ authorId: 1, isArchived: 1, expiresAt: -1 });
 
 export const StoryModel = mongoose.models.Story ?? mongoose.model('Story', StorySchema);

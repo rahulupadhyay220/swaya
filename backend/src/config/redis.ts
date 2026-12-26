@@ -33,3 +33,10 @@ export async function connectRedis(): Promise<Redis | null> {
     return null;
   }
 }
+
+export async function closeRedis(): Promise<void> {
+  if (redisClient) {
+    await redisClient.quit().catch(() => redisClient?.disconnect());
+    redisClient = null;
+  }
+}
