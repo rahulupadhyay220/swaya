@@ -3,17 +3,14 @@ import { env } from './env.js';
 
 export const isMongoReady = () => mongoose.connection.readyState === 1;
 
-export async function connectMongo(): Promise<boolean> {
-  if (!env.mongoUri) {
-    console.log('[DB] MONGODB_URI not set — running with in-memory fallback.');
-    return false;
+export async function connectMongo(): Promise<void> {
+  if (!env.mongoUri || env.mongoUri.includes('<db_password>')) {
+    throw new Error(
+      '[DB] MONGODB_URI is missing or still contains <db_password>. Set your real MongoDB Atlas password in backend/.env.'
+    );
   }
-  try {
-    await mongoose.connect(env.mongoUri);
-    console.log('[DB] Connected to MongoDB.');
-    return true;
-  } catch (err) {
-    console.warn('[DB] MongoDB connection failed, using in-memory fallback:', err);
-    return false;
-  }
+  await mongoose.connect(env.mongoUri, {
+    dbName: env.mongoDbName,
+  });
+  console.log(`[DB] Connected to MongoDB (${env.mongoDbName}).`);
 }

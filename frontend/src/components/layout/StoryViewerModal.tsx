@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import { useQuery } from '@apollo/client';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { MOCK_STORIES } from '@/mocks/data';
+import { GET_STORIES } from '@/graphql/operations';
+import { apiFetch } from '@/lib/apiClient';
+import type { StoryItem } from '@/types/social';
 
 interface StoryViewerModalProps {
   storyId: string;
@@ -9,17 +12,26 @@ interface StoryViewerModalProps {
 }
 
 export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({ storyId, onClose }) => {
-  const initialIdx = Math.max(0, MOCK_STORIES.findIndex((s) => s.id === storyId));
+  const { data } = useQuery<{ stories: StoryItem[] }>(GET_STORIES);
+  const stories = data?.stories ?? [];
+  const initialIdx = Math.max(0, stories.findIndex((s) => s.id === storyId));
   const [storyIdx, setStoryIdx] = useState(initialIdx);
   const [slideIdx, setSlideIdx] = useState(0);
   const [progress, setProgress] = useState(0);
 
-  const currentStory = MOCK_STORIES[storyIdx] ?? MOCK_STORIES[0];
-  const currentSlide = currentStory.slides[slideIdx] ?? currentStory.slides[0];
+  const currentStory = stories[storyIdx] ?? stories[0];
+  const currentSlide = currentStory?.slides[slideIdx] ?? currentStory?.slides[0];
 
   useEffect(() => {
+    if (currentSlide?.id) {
+      void apiFetch(`/api/stories/${currentSlide.id}/view`, { method: 'POST' }).catch(() => undefined);
+    }
+  }, [currentSlide?.id]);
+
+  useEffect(() => {
+    if (!currentStory || !currentSlide) return;
     setProgress(0);
-    const duration = currentSlide?.durationMs ?? 4500;
+    const duration = currentSlide.durationMs ?? 4500;
     const stepMs = 50;
     const timer = window.setInterval(() => {
       setProgress((prev) => {
@@ -27,7 +39,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({ storyId, onC
         if (next >= 100) {
           if (slideIdx + 1 < currentStory.slides.length) {
             setSlideIdx((s) => s + 1);
-          } else if (storyIdx + 1 < MOCK_STORIES.length) {
+          } else if (storyIdx + 1 < stories.length) {
             setStoryIdx((i) => i + 1);
             setSlideIdx(0);
           } else {
@@ -39,7 +51,9 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({ storyId, onC
       });
     }, stepMs);
     return () => window.clearInterval(timer);
-  }, [storyIdx, slideIdx, currentStory.slides.length, currentSlide?.durationMs, onClose]);
+  }, [storyIdx, slideIdx, currentStory, currentSlide, stories.length, onClose]);
+
+  if (!currentStory || !currentSlide) return null;
 
   const handlePrev = () => {
     if (slideIdx > 0) {
@@ -53,7 +67,7 @@ export const StoryViewerModal: React.FC<StoryViewerModalProps> = ({ storyId, onC
   const handleNext = () => {
     if (slideIdx + 1 < currentStory.slides.length) {
       setSlideIdx((s) => s + 1);
-    } else if (storyIdx + 1 < MOCK_STORIES.length) {
+    } else if (storyIdx + 1 < stories.length) {
       setStoryIdx((i) => i + 1);
       setSlideIdx(0);
     } else {

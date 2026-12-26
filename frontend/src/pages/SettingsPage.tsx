@@ -1,14 +1,28 @@
 import React from 'react';
 import { useDispatch, useSelector } from 'react-redux';
+import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { Globe, ShieldCheck } from 'lucide-react';
-import { setLanguage, addToast } from '@/store/uiSlice';
+import { Globe, LogOut, ShieldCheck, UserCheck } from 'lucide-react';
+import { apolloClient } from '@/graphql/apolloClient';
+import { clearStoredToken, logoutRequest } from '@/lib/apiClient';
+import { setLanguage, addToast, logoutUser } from '@/store/uiSlice';
 import type { AppDispatch, RootState } from '@/store';
 
 export const SettingsPage: React.FC = () => {
   const { t } = useTranslation();
   const dispatch = useDispatch<AppDispatch>();
+  const navigate = useNavigate();
   const language = useSelector((s: RootState) => s.ui.language);
+  const currentUser = useSelector((s: RootState) => s.ui.currentUser);
+
+  const handleLogout = async () => {
+    await logoutRequest();
+    clearStoredToken();
+    await apolloClient.clearStore().catch(() => undefined);
+    dispatch(logoutUser());
+    dispatch(addToast({ message: 'Signed out', variant: 'info' }));
+    navigate('/login', { replace: true });
+  };
 
   const handleLangChange = (lang: 'en' | 'ar') => {
     dispatch(setLanguage(lang));
@@ -57,6 +71,28 @@ export const SettingsPage: React.FC = () => {
           <p className="mt-2 text-xs leading-relaxed text-[var(--sw-text-secondary)]">
             Web Vitals (LCP, INP, CLS) are batched via requestIdleCallback. Offline feed metadata is cached in IndexedDB via idb-keyval, backed by Workbox Service Worker.
           </p>
+        </section>
+
+        <section className="rounded-2xl border border-[var(--sw-border)] bg-[var(--sw-surface)] p-5">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2 text-sm font-semibold text-[var(--sw-text-secondary)]">
+                <UserCheck className="h-4 w-4" />
+                <h2>Account Session</h2>
+              </div>
+              <p className="mt-1 text-xs text-[var(--sw-text-muted)]">
+                {currentUser ? `Signed in as @${currentUser.username} (${currentUser.email ?? ''})` : 'Active authenticated session'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="inline-flex items-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-2 text-xs font-semibold text-red-400 transition-colors hover:bg-red-500/20"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>Log Out</span>
+            </button>
+          </div>
         </section>
       </div>
     </div>

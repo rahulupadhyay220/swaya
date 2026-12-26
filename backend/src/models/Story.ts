@@ -1,24 +1,22 @@
 import mongoose, { Schema } from 'mongoose';
 
-const StorySlideSchema = new Schema(
-  {
-    id: { type: String, required: true },
-    mediaUrl: { type: String, required: true },
-    type: { type: String, enum: ['image', 'video'], required: true },
-    durationMs: { type: Number, default: 4500 },
-    createdAt: { type: String, required: true },
-  },
-  { _id: false }
-);
-
 const StorySchema = new Schema(
   {
-    id: { type: String, required: true, unique: true, index: true },
-    userId: { type: String, required: true },
-    hasUnseen: { type: Boolean, default: true },
-    slides: { type: [StorySlideSchema], default: [] },
+    authorId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    mediaUrl: { type: String, required: true },
+    mediaType: { type: String, enum: ['image', 'video'], default: 'image' },
+    caption: { type: String, default: '' },
+    viewers: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
+    expiresAt: {
+      type: Date,
+      required: true,
+      default: () => new Date(Date.now() + 24 * 60 * 60 * 1000),
+    },
   },
   { timestamps: true }
 );
+
+// 24-hour MongoDB TTL index: automatically purges expired stories
+StorySchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
 export const StoryModel = mongoose.models.Story ?? mongoose.model('Story', StorySchema);

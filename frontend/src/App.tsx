@@ -1,9 +1,11 @@
 import React, { Suspense, lazy, useEffect } from 'react';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { useSelector } from 'react-redux';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import { ErrorBoundary } from 'react-error-boundary';
-import type { RootState } from '@/store';
+import type { AppDispatch, RootState } from '@/store';
+import { logoutUser, setCurrentUser } from '@/store/uiSlice';
+import { clearStoredToken, fetchMeRequest, getStoredToken } from '@/lib/apiClient';
 import { useRealtime } from '@/hooks/useRealtime';
 import { SidebarNav } from '@/components/layout/SidebarNav';
 import { BottomNav, MobileTopBar } from '@/components/layout/BottomNav';
@@ -19,6 +21,7 @@ const MessagesPage = lazy(() => import('@/pages/MessagesPage'));
 const ProfilePage = lazy(() => import('@/pages/ProfilePage'));
 const SettingsPage = lazy(() => import('@/pages/SettingsPage'));
 const NotificationsPage = lazy(() => import('@/pages/NotificationsPage'));
+const AuthPage = lazy(() => import('@/pages/AuthPage'));
 
 const RouteFallback = () => (
   <div className="mx-auto max-w-[560px] space-y-6 p-4">
@@ -28,11 +31,35 @@ const RouteFallback = () => (
 
 export const App: React.FC = () => {
   const { i18n } = useTranslation();
+  const dispatch = useDispatch<AppDispatch>();
   const theme = useSelector((s: RootState) => s.ui.theme);
   const language = useSelector((s: RootState) => s.ui.language);
   const collapsed = useSelector((s: RootState) => s.ui.sidebarCollapsed);
+  const isAuthenticated = useSelector((s: RootState) => s.ui.isAuthenticated);
 
-  useRealtime(true);
+  useRealtime(isAuthenticated);
+
+  useEffect(() => {
+    const token = getStoredToken();
+    if (!token) {
+      dispatch(logoutUser());
+      return;
+    }
+    let cancelled = false;
+    fetchMeRequest()
+      .then((res) => {
+        if (!cancelled) dispatch(setCurrentUser(res.user));
+      })
+      .catch(() => {
+        if (!cancelled) {
+          clearStoredToken();
+          dispatch(logoutUser());
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [dispatch, isAuthenticated]);
 
   useEffect(() => {
     const html = document.documentElement;
@@ -51,13 +78,17 @@ export const App: React.FC = () => {
   return (
     <BrowserRouter>
       <div className="min-h-dvh bg-[var(--sw-bg)] text-[var(--sw-text)]">
-        <SidebarNav />
-        <MobileTopBar />
+        {isAuthenticated && <SidebarNav />}
+        {isAuthenticated && <MobileTopBar />}
 
         <main
-          className={`pb-24 md:pb-8 transition-[padding] duration-200 ${
-            collapsed ? 'md:ps-[72px]' : 'md:ps-[72px] xl:ps-[228px]'
-          }`}
+          className={
+            isAuthenticated
+              ? `pb-24 md:pb-8 transition-[padding] duration-200 ${
+                  collapsed ? 'md:ps-[72px]' : 'md:ps-[72px] xl:ps-[228px]'
+                }`
+              : ''
+          }
         >
           <ErrorBoundary
             fallback={
@@ -75,9 +106,34 @@ export const App: React.FC = () => {
           >
             <Suspense fallback={<RouteFallback />}>
               <Routes>
-                <Route path="/" element={<HomeFeedPage />} />
-                <Route path="/search" element={<SearchPage />} />
-                <Route path="/reels" element={<ReelsPage />} />
+                <Route
+                  path="/login"
+                  element={isAuthenticated ? <Navigate to="/" replace /> : <AuthPage />}
+                />
+                <Route
+                  path="/"
+                  element={
+                    <ProtectedRoute>
+                      <HomeFeedPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/search"
+                  element={
+                    <ProtectedRoute>
+                      <SearchPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/reels"
+                  element={
+                    <ProtectedRoute>
+                      <ReelsPage />
+                    </ProtectedRoute>
+                  }
+                />
                 <Route
                   path="/messages"
                   element={
@@ -94,15 +150,33 @@ export const App: React.FC = () => {
                     </ProtectedRoute>
                   }
                 />
-                <Route path="/settings" element={<SettingsPage />} />
-                <Route path="/notifications" element={<NotificationsPage />} />
+                <Route
+                  path="/settings"
+                  element={
+                    <ProtectedRoute>
+                      <SettingsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/notifications"
+                  element={
+                    <ProtectedRoute>
+                      <NotificationsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="*"
+                  element={<Navigate to={isAuthenticated ? '/' : '/login'} replace />}
+                />
               </Routes>
             </Suspense>
           </ErrorBoundary>
         </main>
 
-        <BottomNav />
-        <ModalPortalHost />
+        {isAuthenticated && <BottomNav />}
+        {isAuthenticated && <ModalPortalHost />}
         <ToastHost />
       </div>
     </BrowserRouter>

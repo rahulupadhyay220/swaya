@@ -1,19 +1,19 @@
-import { ApolloClient, ApolloLink, HttpLink, InMemoryCache, from } from '@apollo/client';
+import { ApolloClient, HttpLink, InMemoryCache, from } from '@apollo/client';
+import { setContext } from '@apollo/client/link/context';
+import { getStoredToken } from '@/lib/apiClient';
 
 /**
- * Auth / JWT token refresh interceptor link.
- * Attaches bearer token from session/storage and handles 401 refresh flow.
+ * Auth link middleware: attaches the stored JWT Bearer token on every outgoing GraphQL request.
  */
-const authLink = new ApolloLink((operation, forward) => {
-  const token = localStorage.getItem('swaya_access_token') ?? 'demo-jwt-token';
-  operation.setContext(({ headers = {} }) => ({
+const authLink = setContext((_, { headers }) => {
+  const token = getStoredToken();
+  return {
     headers: {
       ...headers,
-      authorization: `Bearer ${token}`,
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
       'x-swaya-client': 'web-1.0',
     },
-  }));
-  return forward(operation);
+  };
 });
 
 const httpLink = new HttpLink({

@@ -1,50 +1,40 @@
 import mongoose, { Schema } from 'mongoose';
 
-const MediaSchema = new Schema(
+const MediaItemSchema = new Schema(
   {
-    id: { type: String, required: true },
     type: { type: String, enum: ['image', 'video'], required: true },
     url: { type: String, required: true },
-    avifUrl: { type: String },
-    webpUrl: { type: String },
-    lqip: { type: String },
+    thumbnailUrl: { type: String },
     hlsUrl: { type: String },
-    posterUrl: { type: String },
-    aspectRatio: { type: Number, default: 1 },
+    aspectRatio: { type: Number, default: 4 / 5 },
     alt: { type: String, default: '' },
-  },
-  { _id: false }
-);
-
-const CommentSchema = new Schema(
-  {
-    id: { type: String, required: true },
-    postId: { type: String, required: true },
-    authorId: { type: String, required: true },
-    text: { type: String, required: true },
-    createdAt: { type: String, required: true },
-    likesCount: { type: Number, default: 0 },
-    isLiked: { type: Boolean, default: false },
   },
   { _id: false }
 );
 
 const PostSchema = new Schema(
   {
-    id: { type: String, required: true, unique: true, index: true },
-    authorId: { type: String, required: true, index: true },
+    authorId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    type: { type: String, enum: ['post', 'reel'], default: 'post', index: true },
+    media: { type: [MediaItemSchema], default: [] },
+    videoUrl: { type: String },
+    thumbnailUrl: { type: String },
+    caption: { type: String, default: '' },
+    hashtags: { type: [String], default: [], index: true },
+    mentions: { type: [String], default: [] },
     location: { type: String },
     audioTrack: { type: String },
-    media: { type: [MediaSchema], default: [] },
-    caption: { type: String, default: '' },
     likesCount: { type: Number, default: 0 },
     commentsCount: { type: Number, default: 0 },
-    isLiked: { type: Boolean, default: false },
-    isSaved: { type: Boolean, default: false },
-    createdAt: { type: String, required: true },
-    previewComments: { type: [CommentSchema], default: [] },
+    viewsCount: { type: Number, default: 0 },
+    savedBy: { type: [Schema.Types.ObjectId], ref: 'User', default: [] },
+    isArchived: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
+
+PostSchema.index({ authorId: 1, createdAt: -1 });
+PostSchema.index({ type: 1, createdAt: -1 });
+PostSchema.index({ caption: 'text', hashtags: 'text', location: 'text' });
 
 export const PostModel = mongoose.models.Post ?? mongoose.model('Post', PostSchema);

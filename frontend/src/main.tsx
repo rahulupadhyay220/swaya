@@ -13,6 +13,7 @@ import App from './App';
 
 async function enableMocking() {
   if (typeof window === 'undefined') return;
+  if (import.meta.env.VITE_USE_MOCKS !== 'true') return;
   try {
     const { worker } = await import('@/mocks/browser');
     await worker.start({

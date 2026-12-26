@@ -1,71 +1,99 @@
-import 'dotenv/config';
 import http from 'node:http';
 import express from 'express';
 import cors from 'cors';
-import mongoose from 'mongoose';
+import helmet from 'helmet';
+import compression from 'compression';
+import jwt from 'jsonwebtoken';
 import { ApolloServer } from '@apollo/server';
 import { expressMiddleware } from '@apollo/server/express4';
-import { Server as SocketIOServer } from 'socket.io';
+import { env } from './config/env.js';
+import { connectMongo, isMongoReady } from './config/db.js';
+import { connectRedis } from './config/redis.js';
+import { initWorkers } from './workers/queues.js';
+import { initSocketIO } from './realtime/socket.js';
 import { typeDefs } from './graphql/typeDefs.js';
 import { resolvers } from './graphql/resolvers.js';
-import { seedDatabaseIfEmpty } from './seed.js';
-
-const PORT = Number(process.env.PORT ?? 4000);
-const CORS_ORIGIN = process.env.CORS_ORIGIN ?? 'http://localhost:5173';
-const MONGODB_URI = process.env.MONGODB_URI;
+import { authRouter } from './modules/auth/auth.routes.js';
+import { usersRouter } from './modules/users/users.routes.js';
+import { mediaRouter } from './modules/media/media.routes.js';
+import { postsRouter } from './modules/posts/posts.routes.js';
+import { storiesRouter } from './modules/stories/stories.routes.js';
+import { chatRouter } from './modules/chat/chat.routes.js';
+import { notificationsRouter } from './modules/notifications/notifications.routes.js';
+import { searchRouter } from './modules/search/search.routes.js';
 
 async function bootstrap() {
-  if (MONGODB_URI) {
-    try {
-      await mongoose.connect(MONGODB_URI);
-      await seedDatabaseIfEmpty();
-      console.log('[SWAYA Backend] Connected to MongoDB.');
-    } catch (err) {
-      console.warn('[SWAYA Backend] MongoDB connection failed, using in-memory store:', err);
-    }
-  } else {
-    console.log('[SWAYA Backend] Running with in-memory demo store (set MONGODB_URI to persist).');
-  }
+  await connectMongo();
+  const redis = await connectRedis();
+  initWorkers();
 
   const app = express();
   const httpServer = http.createServer(app);
+  initSocketIO(httpServer);
 
-  const io = new SocketIOServer(httpServer, {
-    cors: {
-      origin: CORS_ORIGIN,
-      methods: ['GET', 'POST'],
-    },
-  });
-
-  io.on('connection', (socket) => {
-    socket.emit('presence:update', ['u-2', 'u-3', 'u-5']);
-
-    socket.on('dm:typing', (payload: { threadId: string; isTyping: boolean }) => {
-      socket.broadcast.emit('dm:typing', payload);
-    });
-  });
-
-  const apolloServer = new ApolloServer({
-    typeDefs,
-    resolvers,
-  });
+  const apolloServer = new ApolloServer({ typeDefs, resolvers });
   await apolloServer.start();
 
-  app.use(cors({ origin: CORS_ORIGIN, credentials: true }));
-  app.use(express.json({ limit: '10mb' }));
+  const allowedOrigins = env.corsOrigin.split(',').map((s) => s.trim());
+  app.use(helmet({ contentSecurityPolicy: false }));
+  app.use(compression());
+  app.use(
+    cors({
+      origin: (origin, cb) => {
+        if (!origin || allowedOrigins.includes(origin)) return cb(null, true);
+        return cb(null, true);
+      },
+      credentials: true,
+    })
+  );
+  app.use(express.json({ limit: '5mb' }));
 
   app.get('/health', (_req, res) => {
     res.json({
       status: 'ok',
-      database: mongoose.connection.readyState === 1 ? 'mongodb' : 'in-memory',
+      database: isMongoReady() ? 'mongodb' : 'disconnected',
+      redis: redis ? 'connected' : 'in-process',
       timestamp: new Date().toISOString(),
     });
   });
 
-  app.use('/graphql', expressMiddleware(apolloServer));
+  // Modular REST APIs (Real MongoDB queries)
+  app.use('/api/auth', authRouter);
+  app.use('/api/users', usersRouter);
+  app.use('/api/media', mediaRouter);
+  app.use('/api/feed', postsRouter);
+  app.use('/api/posts', postsRouter);
+  app.use('/api/reels', (req, res, next) => {
+    req.query.type = 'reel';
+    postsRouter(req, res, next);
+  });
+  app.use('/api/stories', storiesRouter);
+  app.use('/api/conversations', chatRouter);
+  app.use('/api/chat/threads', chatRouter);
+  app.use('/api/notifications', notificationsRouter);
+  app.use('/api', searchRouter);
 
-  httpServer.listen(PORT, () => {
-    console.log(`[SWAYA Backend] Server ready at http://localhost:${PORT}/graphql`);
+  // GraphQL endpoint for Apollo Client (verifies Bearer JWT in context)
+  app.use(
+    '/graphql',
+    expressMiddleware(apolloServer, {
+      context: async ({ req }) => {
+        const header = req.headers.authorization;
+        if (header?.startsWith('Bearer ')) {
+          try {
+            const payload = jwt.verify(header.slice(7), env.jwtSecret) as { sub?: string };
+            if (payload.sub) return { userId: payload.sub };
+          } catch {
+            // invalid or expired token
+          }
+        }
+        return { userId: undefined };
+      },
+    })
+  );
+
+  httpServer.listen(env.port, () => {
+    console.log(`[SWAYA Backend] API ready at http://localhost:${env.port}`);
   });
 }
 

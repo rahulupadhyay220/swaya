@@ -12,7 +12,7 @@ import type { AppDispatch } from '@/store';
 /**
  * Encapsulates socket.io-client connection for real-time DMs, typing indicators,
  * online presence dots, and live notification badge counts.
- * Falls back cleanly to simulated presence/typing pulses when no WS server is attached.
+ * Connects to the backend /socket.io proxy unless VITE_USE_MOCKS === 'true'.
  */
 export function useRealtime(enabled = true) {
   const dispatch = useDispatch<AppDispatch>();
@@ -21,12 +21,14 @@ export function useRealtime(enabled = true) {
   useEffect(() => {
     if (!enabled) return;
 
-    const wsUrl = import.meta.env.VITE_WS_URL as string | undefined;
-    if (wsUrl) {
+    if (import.meta.env.VITE_USE_MOCKS !== 'true') {
+      const wsUrl = (import.meta.env.VITE_WS_URL as string | undefined) || window.location.origin;
       const socket = io(wsUrl, {
-        transports: ['websocket'],
+        path: '/socket.io',
+        auth: { userId: 'u-1' },
+        transports: ['websocket', 'polling'],
         autoConnect: true,
-        reconnectionAttempts: 3,
+        reconnectionAttempts: 5,
       });
       socketRef.current = socket;
 
@@ -49,7 +51,6 @@ export function useRealtime(enabled = true) {
       };
     }
 
-    // Local real-time presence & typing simulation when running standalone with MSW
     const timer = window.setInterval(() => {
       const pulseTyping = Math.random() > 0.65;
       dispatch(setThreadTyping({ threadId: 't-1', isTyping: pulseTyping }));

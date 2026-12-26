@@ -1,44 +1,48 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BadgeCheck } from 'lucide-react';
-import {
-  MagnifyingGlass,
-  Play,
-  Cards,
-  Heart,
-  ChatCircle,
-  X,
-} from '@phosphor-icons/react';
-import { MOCK_POSTS, MOCK_USERS } from '@/mocks/data';
+import { MagnifyingGlass, Play, Cards, Heart, ChatCircle, X } from '@phosphor-icons/react';
+import { apiFetch } from '@/lib/apiClient';
+import type { PostItem, UserSummary } from '@/types/social';
 
-type MediaFilter = 'all' | 'image' | 'video';
+type MediaFilter = 'all' | 'post' | 'reel';
 
 export const SearchPage: React.FC = () => {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<MediaFilter>('all');
   const [focused, setFocused] = useState(false);
+  const [users, setUsers] = useState<UserSummary[]>([]);
+  const [posts, setPosts] = useState<PostItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const matchedUsers = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return [];
-    return MOCK_USERS.filter(
-      (u) =>
-        u.username.toLowerCase().includes(q) ||
-        u.fullName.toLowerCase().includes(q)
-    );
-  }, [query]);
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    const params = new URLSearchParams();
+    if (query.trim()) params.set('q', query.trim());
+    if (filter !== 'all') params.set('type', filter);
 
-  const filteredPosts = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return MOCK_POSTS.filter((p) => {
-      const matchesType = filter === 'all' || p.media[0]?.type === filter;
-      const matchesQuery =
-        !q ||
-        p.caption.toLowerCase().includes(q) ||
-        p.author.username.toLowerCase().includes(q) ||
-        (p.location?.toLowerCase().includes(q) ?? false);
-      return matchesType && matchesQuery;
-    });
+    const timer = window.setTimeout(() => {
+      void apiFetch<{ users: UserSummary[]; posts: PostItem[] }>(`/api/search?${params.toString()}`)
+        .then((res) => {
+          if (cancelled) return;
+          setUsers(res.users ?? []);
+          setPosts(res.posts ?? []);
+          setError(null);
+        })
+        .catch((err: Error) => {
+          if (!cancelled) setError(err.message);
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [query, filter]);
 
   return (
@@ -71,9 +75,9 @@ export const SearchPage: React.FC = () => {
             </button>
           )}
 
-          {focused && matchedUsers.length > 0 && (
+          {focused && users.length > 0 && (
             <div className="absolute inset-x-0 top-13 z-30 rounded-2xl border border-[var(--sw-border)] bg-[var(--sw-surface)] p-2 shadow-2xl">
-              {matchedUsers.map((user) => (
+              {users.map((user) => (
                 <Link
                   key={user.id}
                   to="/profile"
@@ -103,8 +107,8 @@ export const SearchPage: React.FC = () => {
           {(
             [
               { id: 'all', label: 'All' },
-              { id: 'image', label: 'Photos' },
-              { id: 'video', label: 'Clips' },
+              { id: 'post', label: 'Photos' },
+              { id: 'reel', label: 'Clips' },
             ] as const
           ).map((tab) => (
             <button
@@ -123,14 +127,25 @@ export const SearchPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Rounded Editorial Media Grid */}
-      {filteredPosts.length === 0 ? (
+      {error && (
+        <div className="mb-4 rounded-xl border border-[var(--sw-like)]/40 bg-[var(--sw-like)]/10 p-3 text-center text-xs text-[var(--sw-like)]">
+          Search error: {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="swaya-shimmer aspect-[3/4] rounded-2xl" />
+          ))}
+        </div>
+      ) : posts.length === 0 ? (
         <div className="py-20 text-center text-sm text-[var(--sw-text-secondary)]">
           No matching results found.
         </div>
       ) : (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-          {filteredPosts.map((post) => {
+          {posts.map((post) => {
             const media = post.media[0];
             const isVideo = media?.type === 'video';
             const isCarousel = post.media.length > 1;

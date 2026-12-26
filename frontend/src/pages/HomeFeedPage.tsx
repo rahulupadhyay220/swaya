@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useQuery } from '@apollo/client';
 import { useDispatch } from 'react-redux';
-import { Plus } from '@phosphor-icons/react';
+import { Plus, WarningCircle } from '@phosphor-icons/react';
 import { GET_FEED, GET_STORIES } from '@/graphql/operations';
 import { cacheMetadata } from '@/lib/offlineCache';
 import { pushModal } from '@/store/uiSlice';
@@ -18,6 +18,7 @@ export const HomeFeedPage: React.FC = () => {
   const {
     data: feedData,
     loading: feedLoading,
+    error: feedError,
     refetch: refetchFeed,
     fetchMore,
   } = useQuery<{ feed: PostItem[] }>(GET_FEED, {
@@ -94,17 +95,42 @@ export const HomeFeedPage: React.FC = () => {
         </div>
       </div>
 
+      {/* Visible Error State if Backend / MongoDB is unreachable */}
+      {feedError && (
+        <div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-[var(--sw-like)]/40 bg-[var(--sw-like)]/10 px-4 py-3 text-sm text-[var(--sw-text)]">
+          <div className="flex items-center gap-2.5">
+            <WarningCircle size={20} weight="fill" className="shrink-0 text-[var(--sw-like)]" />
+            <span>Unable to load live feed from backend ({feedError.message}).</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void handleRefresh()}
+            className="shrink-0 rounded-lg bg-[var(--sw-surface)] px-3 py-1 text-xs font-semibold border border-[var(--sw-border)]"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Minimal Moments Strip */}
       <StoryTray stories={storiesData?.stories ?? []} loading={storiesLoading} />
 
-      {/* 2-Column Editorial Feed */}
+      {/* Vertical Series Feed */}
       <div className="mt-5">
-        <Feed
-          posts={visiblePosts}
-          loading={feedLoading}
-          onRefresh={handleRefresh}
-          onLoadMore={handleLoadMore}
-        />
+        {!feedLoading && !feedError && visiblePosts.length === 0 ? (
+          <div className="swaya-card py-14 text-center text-sm text-[var(--sw-text-secondary)]">
+            {tab === 'following'
+              ? 'Follow creators to see their posts here.'
+              : 'No posts yet. Seed MongoDB or create your first post!'}
+          </div>
+        ) : (
+          <Feed
+            posts={visiblePosts}
+            loading={feedLoading}
+            onRefresh={handleRefresh}
+            onLoadMore={handleLoadMore}
+          />
+        )}
       </div>
     </div>
   );

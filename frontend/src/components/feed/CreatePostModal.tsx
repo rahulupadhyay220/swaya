@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { ArrowLeft, ImageSquare, Play, X } from '@phosphor-icons/react';
 import { CREATE_POST, GET_FEED } from '@/graphql/operations';
 import { addToast, upsertUpload } from '@/store/uiSlice';
+import { apiFetch } from '@/lib/apiClient';
 import type { AppDispatch } from '@/store';
 
 const ASPECT_RATIOS = [
@@ -69,22 +70,52 @@ export const CreatePostModal: React.FC<{ onClose: () => void }> = ({ onClose }) 
     try {
       dispatch(upsertUpload({ id: jobId, fileName, progress: 15, status: 'compressing' }));
 
+      let compressedFile: File | Blob | null = selectedFile;
       if (selectedFile && selectedFile.type.startsWith('image/')) {
-        await imageCompression(selectedFile, {
+        compressedFile = await imageCompression(selectedFile, {
           maxSizeMB: 1.2,
           maxWidthOrHeight: 1440,
           useWebWorker: true,
         });
       }
 
-      dispatch(upsertUpload({ id: jobId, fileName, progress: 60, status: 'uploading' }));
-      await new Promise((r) => setTimeout(r, 250));
+      dispatch(upsertUpload({ id: jobId, fileName, progress: 45, status: 'uploading' }));
+
+      let finalMediaUrl = imageSrc;
+      if (import.meta.env.VITE_USE_MOCKS !== 'true') {
+        try {
+          const presign = await apiFetch<{
+            objectKey: string;
+            uploadUrl: string;
+            publicUrl: string;
+            mode: 's3' | 'mock';
+          }>('/api/media/presign', {
+            method: 'POST',
+            body: JSON.stringify({
+              fileName,
+              contentType: selectedFile?.type || 'image/jpeg',
+            }),
+          });
+
+          if (presign.mode === 's3' && compressedFile) {
+            await fetch(presign.uploadUrl, {
+              method: 'PUT',
+              body: compressedFile,
+              headers: { 'Content-Type': selectedFile?.type || 'image/jpeg' },
+            });
+            finalMediaUrl = presign.publicUrl;
+          }
+        } catch {
+          // Continue with local preview URL if presign is unavailable
+        }
+      }
+
       dispatch(upsertUpload({ id: jobId, fileName, progress: 100, status: 'done' }));
 
       await createPost({
         variables: {
           caption,
-          mediaUrl: imageSrc,
+          mediaUrl: finalMediaUrl,
           aspectRatio: aspect,
           location: 'San Francisco, CA',
         },

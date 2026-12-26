@@ -4,6 +4,7 @@ export interface UserSummary {
   username: string;
   fullName: string;
   avatarUrl: string;
+  coverUrl?: string;
   isVerified: boolean;
   isFollowing: boolean;
   isOnline?: boolean;

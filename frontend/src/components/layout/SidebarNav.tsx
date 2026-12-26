@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useDispatch, useSelector } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import {
@@ -11,18 +11,31 @@ import {
   PlusCircle,
   GearSix,
   SidebarSimple,
+  SignOut,
 } from '@phosphor-icons/react';
-import { pushModal, toggleSidebarCollapsed } from '@/store/uiSlice';
+import { apolloClient } from '@/graphql/apolloClient';
+import { clearStoredToken, logoutRequest } from '@/lib/apiClient';
+import { addToast, logoutUser, pushModal, toggleSidebarCollapsed } from '@/store/uiSlice';
 import type { AppDispatch, RootState } from '@/store';
-import { CURRENT_USER } from '@/mocks/data';
 
 export const SidebarNav: React.FC = React.memo(() => {
   const { t } = useTranslation();
   const dispatch = useDispatch<AppDispatch>();
   const location = useLocation();
+  const navigate = useNavigate();
   const collapsed = useSelector((s: RootState) => s.ui.sidebarCollapsed);
+  const currentUser = useSelector((s: RootState) => s.ui.currentUser);
   const unreadNotifications = useSelector((s: RootState) => s.ui.unreadNotifications);
   const unreadMessages = useSelector((s: RootState) => s.ui.unreadMessages);
+
+  const handleLogout = useCallback(async () => {
+    await logoutRequest();
+    clearStoredToken();
+    await apolloClient.clearStore().catch(() => undefined);
+    dispatch(logoutUser());
+    dispatch(addToast({ message: 'Signed out', variant: 'info' }));
+    navigate('/login', { replace: true });
+  }, [dispatch, navigate]);
 
   const openCreate = useCallback(() => {
     dispatch(pushModal({ type: 'createPost' }));
@@ -159,8 +172,8 @@ export const SidebarNav: React.FC = React.memo(() => {
         >
           <div className="relative shrink-0">
             <img
-              src={CURRENT_USER.avatarUrl}
-              alt={CURRENT_USER.username}
+              src={currentUser?.avatarUrl || 'https://api.dicebear.com/9.x/initials/svg?seed=SW'}
+              alt={currentUser?.username || 'profile'}
               className="h-7 w-7 rounded-full object-cover"
             />
             <span className="absolute bottom-0 end-0 h-2 w-2 rounded-full ring-2 ring-[var(--sw-bg)] bg-[var(--sw-online)]" />
@@ -168,14 +181,23 @@ export const SidebarNav: React.FC = React.memo(() => {
           {!collapsed && (
             <div className="hidden xl:block min-w-0">
               <p className="truncate text-[13px] font-semibold text-[var(--sw-text)] leading-tight">
-                {CURRENT_USER.fullName}
+                {currentUser?.fullName || 'Loading...'}
               </p>
               <p className="truncate text-[11px] text-[var(--sw-text-muted)]">
-                @{CURRENT_USER.username}
+                @{currentUser?.username || '...'}
               </p>
             </div>
           )}
         </NavLink>
+
+        <button
+          type="button"
+          onClick={() => void handleLogout()}
+          className="group flex items-center gap-3.5 rounded-xl px-3 py-2 text-[14px] text-[var(--sw-text-secondary)] transition-colors hover:bg-red-500/10 hover:text-red-400"
+        >
+          <SignOut size={20} weight="regular" className="shrink-0" />
+          {!collapsed && <span className="hidden xl:inline truncate">Log out</span>}
+        </button>
       </div>
     </aside>
   );

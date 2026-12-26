@@ -1,12 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useDispatch } from 'react-redux';
 import { Link } from 'react-router-dom';
 import { BadgeCheck } from 'lucide-react';
-import { CaretRight, DotsThree, Check } from '@phosphor-icons/react';
-import { CURRENT_USER, MOCK_NOTIFICATIONS } from '@/mocks/data';
+import { DotsThree, Check } from '@phosphor-icons/react';
+import { CURRENT_USER } from '@/mocks/data';
 import { setUnreadNotifications, addToast } from '@/store/uiSlice';
+import { apiFetch } from '@/lib/apiClient';
 import type { AppDispatch } from '@/store';
-import type { NotificationItem } from '@/types/social';
+import type { NotificationItem, UserSummary } from '@/types/social';
 
 type FilterTab = 'all' | 'like' | 'comment' | 'follow';
 
@@ -19,8 +20,33 @@ const FILTER_TABS: { id: FilterTab; label: string }[] = [
 
 export const NotificationsPage: React.FC = () => {
   const dispatch = useDispatch<AppDispatch>();
+  const [me, setMe] = useState<UserSummary>(CURRENT_USER);
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
-  const [items, setItems] = useState<NotificationItem[]>(MOCK_NOTIFICATIONS);
+  const [items, setItems] = useState<NotificationItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all([
+      apiFetch<{ user: UserSummary }>('/api/auth/me'),
+      apiFetch<{ notifications: NotificationItem[] }>('/api/notifications'),
+    ])
+      .then(([meRes, notifRes]) => {
+        if (cancelled) return;
+        if (meRes.user) setMe(meRes.user);
+        setItems(notifRes.notifications ?? []);
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setError(err.message);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const filtered = useMemo(() => {
     if (activeTab === 'all') return items;
@@ -30,49 +56,43 @@ export const NotificationsPage: React.FC = () => {
   const markAllRead = () => {
     setItems((prev) => prev.map((n) => ({ ...n, read: true })));
     dispatch(setUnreadNotifications(0));
+    void apiFetch('/api/notifications/read', { method: 'POST', body: JSON.stringify({}) }).catch(() => undefined);
     dispatch(addToast({ message: 'All notifications marked as read', variant: 'success' }));
   };
 
   const markSingleRead = (id: string) => {
     setItems((prev) => prev.map((n) => (n.id === id ? { ...n, read: true } : n)));
+    void apiFetch('/api/notifications/read', {
+      method: 'POST',
+      body: JSON.stringify({ ids: [id] }),
+    }).catch(() => undefined);
   };
 
   return (
     <div className="mx-auto flex w-full max-w-6xl justify-center gap-6 px-3 py-6 sm:px-5">
-      {/* Left Profile & Manage Card (Reference Left Column) */}
       <aside className="hidden lg:flex w-[250px] shrink-0 flex-col gap-3">
         <div className="swaya-card overflow-hidden">
           <div className="relative z-0 h-16 w-full story-ring-gradient opacity-85" />
           <div className="relative z-10 px-4 pb-4">
             <img
-              src={CURRENT_USER.avatarUrl}
-              alt={CURRENT_USER.fullName}
+              src={me.avatarUrl}
+              alt={me.fullName}
               className="relative z-10 -mt-8 h-16 w-16 rounded-full border-4 border-[var(--sw-surface)] bg-[var(--sw-surface)] object-cover shadow-md"
             />
             <div className="mt-2 flex items-center gap-1.5">
-              <h2 className="text-base font-bold font-display truncate">{CURRENT_USER.fullName}</h2>
-              {CURRENT_USER.isVerified && (
+              <h2 className="text-base font-bold font-display truncate">{me.fullName}</h2>
+              {me.isVerified && (
                 <BadgeCheck className="h-4 w-4 shrink-0 fill-[var(--sw-verified)] text-white" />
               )}
             </div>
             <p className="mt-1 text-xs leading-relaxed text-[var(--sw-text-secondary)]">
-              {CURRENT_USER.bio}
+              {me.bio}
             </p>
           </div>
         </div>
-
-        <Link
-          to="/settings"
-          className="swaya-card flex items-center justify-between px-4 py-3.5 text-sm font-semibold transition-colors hover:bg-[var(--sw-surface-hover)]"
-        >
-          <span>Manage notifications</span>
-          <CaretRight size={16} weight="bold" className="text-[var(--sw-text-secondary)]" />
-        </Link>
       </aside>
 
-      {/* Center Notifications Stream (Reference Center Column) */}
       <section className="w-full max-w-[600px] space-y-3">
-        {/* Filter Pills Bar */}
         <div className="swaya-card flex items-center justify-between gap-2 px-4 py-3">
           <div className="no-scrollbar flex items-center gap-2 overflow-x-auto">
             {FILTER_TABS.map((tab) => {
@@ -104,9 +124,18 @@ export const NotificationsPage: React.FC = () => {
           </button>
         </div>
 
-        {/* Notification List Card */}
         <div className="swaya-card overflow-hidden">
-          {filtered.length === 0 ? (
+          {loading ? (
+            <div className="space-y-3 p-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="swaya-shimmer h-14 w-full rounded-xl" />
+              ))}
+            </div>
+          ) : error ? (
+            <div className="px-6 py-10 text-center text-sm text-[var(--sw-like)]">
+              Failed to load notifications: {error}
+            </div>
+          ) : filtered.length === 0 ? (
             <div className="px-6 py-12 text-center text-sm text-[var(--sw-text-secondary)]">
               No notifications in this category yet.
             </div>
@@ -144,7 +173,9 @@ export const NotificationsPage: React.FC = () => {
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          dispatch(addToast({ message: `Followed @${item.actor.username}`, variant: 'success' }));
+                          void apiFetch(`/api/users/${item.actor.id}/follow`, { method: 'POST' })
+                            .then(() => dispatch(addToast({ message: `Followed @${item.actor.username}`, variant: 'success' })))
+                            .catch(() => undefined);
                         }}
                         className="mt-2 rounded-full border border-[var(--sw-accent)] px-3.5 py-1 text-xs font-semibold text-[var(--sw-fuchsia)] hover:bg-[var(--sw-accent)] hover:text-white transition-colors"
                       >
@@ -184,7 +215,6 @@ export const NotificationsPage: React.FC = () => {
         </div>
       </section>
 
-      {/* Right Info Column (Reference Right Column) */}
       <aside className="hidden xl:block w-[240px] shrink-0 pt-2 text-center text-xs leading-relaxed text-[var(--sw-text-muted)]">
         <p>About · Accessibility · Help Center</p>
         <p className="mt-1">Privacy & Terms · Telemetry</p>

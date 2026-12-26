@@ -21,12 +21,36 @@ export interface UploadJob {
   status: 'compressing' | 'uploading' | 'done' | 'error';
 }
 
+export interface AuthUser {
+  id: string;
+  username: string;
+  email?: string;
+  fullName: string;
+  bio?: string;
+  avatarUrl: string;
+  coverUrl?: string;
+  isVerified?: boolean;
+  followersCount?: number;
+  followingCount?: number;
+  postsCount?: number;
+}
+
+function hasStoredJwt(): boolean {
+  try {
+    const token = localStorage.getItem('swaya_access_token');
+    return Boolean(token && token !== 'demo-jwt-token');
+  } catch {
+    return false;
+  }
+}
+
 export interface UIState {
   theme: 'dark' | 'light';
   language: 'en' | 'ar';
   globalMuted: boolean;
   sidebarCollapsed: boolean;
   isAuthenticated: boolean;
+  currentUser: AuthUser | null;
   modalStack: ModalEntry[];
   toasts: ToastItem[];
   uploads: UploadJob[];
@@ -41,13 +65,14 @@ const initialState: UIState = {
   language: 'en',
   globalMuted: true,
   sidebarCollapsed: false,
-  isAuthenticated: true,
+  isAuthenticated: hasStoredJwt(),
+  currentUser: null,
   modalStack: [],
   toasts: [],
   uploads: [],
-  unreadNotifications: 3,
-  unreadMessages: 2,
-  onlineUserIds: ['u-2', 'u-3', 'u-5'],
+  unreadNotifications: 0,
+  unreadMessages: 0,
+  onlineUserIds: [],
   typingThreadIds: [],
 };
 
@@ -69,6 +94,19 @@ const uiSlice = createSlice({
     },
     setAuthenticated(state, action: PayloadAction<boolean>) {
       state.isAuthenticated = action.payload;
+    },
+    setCurrentUser(state, action: PayloadAction<AuthUser | null>) {
+      state.currentUser = action.payload;
+      if (action.payload) {
+        state.isAuthenticated = true;
+      }
+    },
+    logoutUser(state) {
+      state.isAuthenticated = false;
+      state.currentUser = null;
+      state.modalStack = [];
+      state.unreadNotifications = 0;
+      state.unreadMessages = 0;
     },
     pushModal(state, action: PayloadAction<ModalEntry>) {
       state.modalStack.push(action.payload);
@@ -126,6 +164,8 @@ export const {
   toggleGlobalMuted,
   toggleSidebarCollapsed,
   setAuthenticated,
+  setCurrentUser,
+  logoutUser,
   pushModal,
   popModal,
   clearModals,

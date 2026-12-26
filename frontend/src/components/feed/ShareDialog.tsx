@@ -1,16 +1,19 @@
 import React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
+import { useQuery } from '@apollo/client';
 import { Copy, Send, X } from 'lucide-react';
 import { useDispatch } from 'react-redux';
-import { MOCK_USERS } from '@/mocks/data';
+import { GET_SUGGESTED_USERS } from '@/graphql/operations';
 import { addToast } from '@/store/uiSlice';
 import type { AppDispatch } from '@/store';
+import type { UserSummary } from '@/types/social';
 
 export const ShareDialog: React.FC<{ postId: string; onClose: () => void }> = ({
   postId,
   onClose,
 }) => {
   const dispatch = useDispatch<AppDispatch>();
+  const { data } = useQuery<{ suggestedUsers: UserSummary[] }>(GET_SUGGESTED_USERS);
 
   const sendToUser = (username: string) => {
     dispatch(addToast({ message: `Sent post to @${username}`, variant: 'success' }));
@@ -32,7 +35,7 @@ export const ShareDialog: React.FC<{ postId: string; onClose: () => void }> = ({
             </button>
           </div>
           <div className="mt-3 space-y-2">
-            {MOCK_USERS.slice(1, 5).map((u) => (
+            {(data?.suggestedUsers ?? []).slice(0, 4).map((u) => (
               <div key={u.id} className="flex items-center justify-between py-1.5">
                 <div className="flex items-center gap-3">
                   <img
